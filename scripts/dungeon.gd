@@ -362,16 +362,7 @@ func _update_particles(delta: float) -> void:
 
 
 static func _fmt(v: float) -> String:
-	if v < 10.0 and not is_equal_approx(v, roundf(v)):
-		return "%.1f" % v
-	if v < 1000.0:
-		return str(int(v))
-	var units := ["K", "M", "B", "T", "Qa", "Qi"]
-	var i := -1
-	while v >= 1000.0 and i < units.size() - 1:
-		v /= 1000.0
-		i += 1
-	return str(snappedf(v, 0.1)) + units[i]
+	return Data.fmt(v)
 
 
 # ---------------------------------------------------------------- drawing
