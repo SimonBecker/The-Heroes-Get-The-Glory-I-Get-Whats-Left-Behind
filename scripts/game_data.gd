@@ -46,7 +46,7 @@ const HERO_TITLE := [
 ]
 
 const GODDESS_INTRO := "Willkommen, liebe Dungeon-Hüterin! Ich bin Lumina, Göttin dieses Dungeons. Diese Isekai-Helden hinterlassen immer so ein Chaos... Fahr mit der Maus über den Dreck, um aufzuräumen, damit ich neue Monster einräumen kann!"
-const GODDESS_INTRO_3D := "Willkommen, liebe Dungeon-Hüterin! Ich bin Lumina, Göttin dieses Dungeons. Diese Isekai-Helden hinterlassen immer so ein Chaos... Lauf mit WASD oder den Pfeiltasten herum (oder halte die Maustaste gedrückt), dein Besen putzt alles in deiner Nähe weg. Mit dem Mausrad kannst du zoomen."
+const GODDESS_INTRO_3D := "Willkommen, liebe Dungeon-Hüterin! Ich bin Lumina, Göttin dieses Dungeons. Diese Isekai-Helden hinterlassen immer so ein Chaos... Klick ins Bild und schau dich mit der Maus um, laufen kannst du mit WASD (oder Maustaste gedrückt halten). Dein Besen putzt alles im Kreis vor dir weg, also einfach auf den Dreck schauen. Mit Esc bekommst du die Maus für den Putz-Laden zurück."
 const GODDESS_LINES := [
 	"Blitzblank! Die Monster werden sich hier wie zu Hause fühlen~",
 	"Wundervoll! Dann räume ich mal ein paar frische Monster ein...",

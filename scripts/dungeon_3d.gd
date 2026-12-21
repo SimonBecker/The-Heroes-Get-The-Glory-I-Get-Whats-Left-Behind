@@ -1,5 +1,6 @@
 extends Node3D
-## 3D test version of the dungeon: a walkable room in which the player sweeps up what the hero left behind.
+## 3D version of the dungeon in first person: the player walks through the room with the broom in hand
+## and sweeps up what the hero left behind at the spot she is looking at (crosshair).
 ## Offers the same signals and methods as dungeon.gd, so main.gd drives both versions the same way.
 ## Game logic works on the floor plane in meters (Vector2 = x / z), the visuals are built from Godot's
 ## primitive meshes, so no art assets or Blender are needed.
@@ -15,9 +16,13 @@ const StoneShader := preload("res://scripts/stone.gdshader")
 const HERO_SPEED := 10.0
 const PLAYER_SPEED := 5.0
 const WALL_H := 3.0
-const FRONT_WALL_H := 0.7  # low wall on the camera side, so it never hides the player
 const DOOR_HALF := 1.2
-const CAM_OFFSET := Vector3(0, 9.5, 7.0)
+const EYE_H := 1.45
+const REACH := 2.4  # how far ahead (meters) the broom can sweep
+const MOUSE_SENS := 0.0025
+const TURN_SPEED := 2.2  # radians per second with the arrow keys / Q E
+const PITCH_MIN := -1.35
+const PITCH_MAX := 0.9
 const MAX_PARTICLES := 900
 
 var room := Rect2(-11, -7.5, 22, 15)
@@ -48,15 +53,20 @@ var pending_scatter: Array = []
 var t := 0.0
 var rng := RandomNumberGenerator.new()
 
+var view_center := Vector2(640, 360)  # screen point of the crosshair, set by main_3d.gd
 var camera: Camera3D
-var cam_zoom := 0.8
 var player: CharacterBody3D
-var player_model: Node3D
-var broom_pivot: Node3D
-var player_face := 0.0
+var broom_pivot: Node3D  # broom held in front of the camera
+var yaw := 0.0
+var pitch := -0.35
+var look_target = null  # Vector3 the view turns to on its own (goddess), until the player looks around
+var brush := Vector2.ZERO  # point on the floor that is swept (where the crosshair hits the floor)
 var walk_phase := 0.0
 var sweep := 0.0
 var mouse_walk := false
+var hud: CanvasLayer
+var crosshair: Control
+var hint: Label
 var broom_ring: Node3D
 var markers: Array = []
 var pointer: Node3D  # arrow at the broom ring that points to the nearest leftover piece
@@ -83,10 +93,8 @@ func _ready() -> void:
 	_build_room()
 	_build_player()
 	_build_effects()
-	camera = Camera3D.new()
-	camera.fov = 50.0
-	add_child(camera)
-	_update_camera(1.0)
+	_build_hud()
+	_update_camera(0.0)
 
 
 # ---------------------------------------------------------------- public API (same as dungeon.gd)
@@ -112,7 +120,10 @@ func start_goddess(text_first_time: bool) -> void:
 	monsters.clear()
 	goddess_node.visible = true
 	goddess_node.scale = Vector3.ONE
-	goddess_node.position = Vector3(0, 7.0, -4.6)
+	goddess_node.position = Vector3(0, 4.5, -4.6)
+	# Let go of the mouse (so the speech bubble and the shop can be clicked) and turn to look at her.
+	set_mouse_look(false)
+	look_target = Vector3(0, 1.6, -4.6)
 
 
 func start_hero() -> void:
@@ -140,30 +151,52 @@ func start_hero() -> void:
 # ---------------------------------------------------------------- frame loop
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
+	if event is InputEventMouseMotion and mouse_captured():
+		_turn(-event.relative.x * MOUSE_SENS, -event.relative.y * MOUSE_SENS)
+	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			mouse_walk = event.pressed
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_zoom = clampf(cam_zoom - 0.08, 0.55, 1.5)
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_zoom = clampf(cam_zoom + 0.08, 0.55, 1.5)
-	elif event is InputEventMagnifyGesture:
-		cam_zoom = clampf(cam_zoom / event.factor, 0.55, 1.5)
+			if event.pressed and not mouse_captured():
+				# First click into the dungeon grabs the mouse for looking around.
+				set_mouse_look(true)
+			else:
+				mouse_walk = event.pressed
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
+		set_mouse_look(false)
 
 
-func _physics_process(_delta: float) -> void:
-	var dir := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D) or Input.is_action_pressed("ui_right")) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_action_pressed("ui_left")),
-		float(Input.is_physical_key_pressed(KEY_S) or Input.is_action_pressed("ui_down")) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_action_pressed("ui_up")))
-	if mouse_walk and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+func mouse_captured() -> bool:
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
+## Mouse look on: mouse is hidden and turns the view. Off: normal cursor for the shop and buttons.
+func set_mouse_look(on: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+	mouse_walk = false
+
+
+func _turn(dyaw: float, dpitch: float) -> void:
+	look_target = null
+	yaw = wrapf(yaw + dyaw, -PI, PI)
+	pitch = clampf(pitch + dpitch, PITCH_MIN, PITCH_MAX)
+
+
+func _physics_process(delta: float) -> void:
+	var key := func(k: Key) -> float: return 1.0 if Input.is_physical_key_pressed(k) else 0.0
+	# W/S and up/down walk, A/D step sideways, left/right arrows and Q/E turn.
+	var fwd: float = key.call(KEY_W) + key.call(KEY_UP) - key.call(KEY_S) - key.call(KEY_DOWN)
+	var side: float = key.call(KEY_D) - key.call(KEY_A)
+	var turn: float = key.call(KEY_LEFT) + key.call(KEY_Q) - key.call(KEY_RIGHT) - key.call(KEY_E)
+	if turn != 0.0:
+		_turn(turn * TURN_SPEED * delta, 0.0)
+	if mouse_walk and (not mouse_captured() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		mouse_walk = false
-	if dir == Vector2.ZERO and mouse_walk:
-		var target = _mouse_on_floor()
-		if target != null:
-			var to: Vector2 = target - _player_pos()
-			if to.length() > 0.25:
-				dir = to
-	dir = dir.limit_length(1.0)
+	if mouse_walk and fwd == 0.0:
+		fwd = 1.0  # holding the mouse button walks forward
+	var forward := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var dir := (forward * fwd + right * side).limit_length(1.0)
 	player.velocity = Vector3(dir.x, 0, dir.y) * PLAYER_SPEED
 	player.move_and_slide()
 	player.position.y = 0.0
@@ -171,8 +204,9 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	_update_camera(delta)
+	_update_brush()
 	_animate_player(delta)
-	_update_camera(minf(1.0, delta * 6.0))
 	match state:
 		"goddess":
 			_update_goddess(delta)
@@ -180,7 +214,7 @@ func _process(delta: float) -> void:
 			_update_hero(delta)
 	var cleaning := state == "cleaning" or state == "hero"
 	if cleaning:
-		_clean_at(_player_pos(), broom_radius, broom_power * delta)
+		_clean_at(brush, broom_radius, broom_power * delta)
 		if state == "cleaning" and debris.is_empty():
 			state = "idle"
 			room_cleared.emit()
@@ -194,59 +228,65 @@ func _process(delta: float) -> void:
 	_update_labels(delta)
 	broom_ring.visible = cleaning
 	if cleaning:
-		var pp := _player_pos()
-		broom_ring.position = Vector3(pp.x, 0.03, pp.y)
+		broom_ring.position = Vector3(brush.x, 0.03, brush.y)
 		broom_ring.scale = Vector3.ONE * broom_radius
 		broom_ring.rotation.y = t * 0.8
+	crosshair.visible = mouse_captured()
+	hint.visible = not mouse_captured() and state != "goddess"
 
 
 func _player_pos() -> Vector2:
 	return Vector2(player.position.x, player.position.z)
 
 
-func _mouse_on_floor():
-	var mp := get_viewport().get_mouse_position()
-	var o := camera.project_ray_origin(mp)
-	var d := camera.project_ray_normal(mp)
-	if absf(d.y) < 0.001:
-		return null
-	var k := -o.y / d.y
-	if k < 0:
-		return null
-	var hit := o + d * k
-	return Vector2(hit.x, hit.z)
+func _update_camera(delta: float) -> void:
+	# While the goddess appears, the view turns towards her on its own.
+	if look_target != null:
+		var to: Vector3 = look_target - camera.global_position
+		var want_yaw := atan2(-to.x, -to.z)
+		var want_pitch := atan2(to.y, Vector2(to.x, to.z).length())
+		var w := minf(1.0, delta * 2.5)
+		yaw = lerp_angle(yaw, want_yaw, w)
+		pitch = lerpf(pitch, want_pitch, w)
+	var moving := Vector2(player.velocity.x, player.velocity.z).length() > 0.1
+	if moving:
+		walk_phase += delta * 9.0
+	else:
+		walk_phase = lerpf(walk_phase, roundf(walk_phase / PI) * PI, minf(1.0, delta * 10.0))
+	player.rotation.y = yaw
+	camera.rotation.x = pitch
+	camera.position.y = EYE_H + absf(sin(walk_phase)) * 0.05
 
 
-func _update_camera(weight: float) -> void:
-	var focus := player.position + Vector3(0, 0.6, 0)
-	# While the goddess is there, look a bit towards her as well.
-	if goddess_node.visible and not goddess.get("fading", false):
-		focus = focus.lerp(goddess_node.position + Vector3(0, -0.6, 1.5), 0.7)
-	var want := focus + CAM_OFFSET * cam_zoom
-	camera.position = camera.position.lerp(want, weight)
-	camera.look_at(camera.position - CAM_OFFSET, Vector3.UP)
+## The swept spot is where the crosshair meets the floor, but never further away than REACH.
+func _update_brush() -> void:
+	var o := camera.global_position
+	var d := -camera.global_basis.z
+	var pp := _player_pos()
+	var ahead := Vector2(d.x, d.z)
+	if ahead.length() < 0.001:
+		ahead = Vector2(-sin(yaw), -cos(yaw))
+	ahead = ahead.normalized()
+	var dist := REACH
+	if d.y < -0.01:
+		var hit := o + d * (-o.y / d.y)
+		dist = clampf(Vector2(hit.x, hit.z).distance_to(pp), 0.5, REACH)
+	var p := pp + ahead * dist
+	brush = Vector2(clampf(p.x, room.position.x, room.end.x), clampf(p.y, room.position.y, room.end.y))
 
 
 func _animate_player(delta: float) -> void:
-	var v := Vector2(player.velocity.x, player.velocity.z)
-	var moving := v.length() > 0.1
-	if moving:
-		player_face = lerp_angle(player_face, atan2(v.x, v.y), minf(1.0, delta * 12.0))
-		walk_phase += delta * 12.0
-	else:
-		walk_phase = lerpf(walk_phase, roundf(walk_phase / PI) * PI, minf(1.0, delta * 10.0))
-	player_model.rotation.y = player_face
-	player_model.position.y = absf(sin(walk_phase)) * 0.08
 	# Broom swishes left and right while there is something to sweep.
 	var busy := false
 	if state == "cleaning" or state == "hero":
-		var pp := _player_pos()
 		for d in debris:
-			if d["pos"].distance_squared_to(pp) < pow(broom_radius + 0.3, 2):
+			if d["pos"].distance_squared_to(brush) < pow(broom_radius + 0.3, 2):
 				busy = true
 				break
 	sweep = lerpf(sweep, 1.0 if busy else 0.0, minf(1.0, delta * 8.0))
-	broom_pivot.rotation = Vector3(0.35 + 0.15 * sweep, sin(t * 14.0) * 0.7 * sweep, -0.25)
+	var sway := sin(walk_phase) * 0.03
+	broom_pivot.position = Vector3(0.28 + sin(t * 12.0) * 0.06 * sweep + sway, -0.22 + absf(sway), -0.6)
+	broom_pivot.rotation = Vector3(1.15 - 0.1 * sweep, 0.0, -0.25 + sin(t * 12.0) * 0.3 * sweep)
 
 
 func _clean_at(pos: Vector2, radius: float, amount: float) -> void:
@@ -269,8 +309,10 @@ func _remove_debris(i: int) -> void:
 	var value: float = d["value"] * value_mult
 	var p3 := Vector3(d["pos"].x, 0.2, d["pos"].y)
 	_poof(p3, Color(1.0, 0.95, 0.8), 6)
-	var head := player.position + Vector3(0, 1.4, 0)
-	particles.append({"kind": "orb", "pos": p3, "start": p3, "ctrl": p3.lerp(head, 0.5) + Vector3(0, 2.0, 0), "end": head + Vector3(0, 2.5, 0), "life": 0.0, "max": rng.randf_range(0.6, 0.85), "color": Color(0.65, 0.88, 1.0), "size": 0.16})
+	# Mana orb flies up past the top right corner of the view (towards the mana counter).
+	var head := camera.global_position
+	var end := camera.global_transform * Vector3(1.2, 1.4, -2.0)
+	particles.append({"kind": "orb", "pos": p3, "start": p3, "ctrl": p3.lerp(head, 0.5) + Vector3(0, 1.2, 0), "end": end, "life": 0.0, "max": rng.randf_range(0.6, 0.85), "color": Color(0.65, 0.88, 1.0), "size": 0.1})
 	_float_text(p3 + Vector3(0, 0.4, 0), "+" + Data.fmt(value), Color(0.75, 0.9, 1.0))
 	debris_cleaned.emit(d["pos"], value)
 
@@ -471,7 +513,7 @@ func _update_markers() -> void:
 	var show := state == "cleaning" and debris.size() <= markers.size()
 	pointer.visible = show and not debris.is_empty()
 	if pointer.visible:
-		var pp := _player_pos()
+		var pp := brush
 		var best: Vector2 = debris[0]["pos"]
 		for d in debris:
 			if d["pos"].distance_squared_to(pp) < best.distance_squared_to(pp):
@@ -575,7 +617,7 @@ func _add_debris(p: Vector2, kind: String) -> void:
 func _poof(p: Vector3, c: Color, n: int) -> void:
 	for i in n:
 		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.2, 1.2), rng.randf_range(-1, 1)).normalized() * rng.randf_range(0.8, 2.6)
-		particles.append({"kind": "poof", "pos": p, "vel": v, "life": 0.0, "max": rng.randf_range(0.3, 0.6), "color": c, "size": rng.randf_range(0.08, 0.18), "grav": 0.0})
+		particles.append({"kind": "poof", "pos": p, "vel": v, "life": 0.0, "max": rng.randf_range(0.3, 0.6), "color": c, "size": rng.randf_range(0.05, 0.12), "grav": 0.0})
 
 
 func _spark(p: Vector3, c: Color) -> void:
@@ -644,7 +686,7 @@ func _update_labels(delta: float) -> void:
 		var a := 1.0 - (life / 0.9) * (life / 0.9)
 		l.modulate.a = a
 		l.outline_modulate.a = a
-		l.pixel_size = 0.006 * l.get_meta("scale") * (1.0 + 0.3 * minf(1.0, life * 8.0))
+		l.pixel_size = 0.0035 * l.get_meta("scale") * (1.0 + 0.3 * minf(1.0, life * 8.0))
 
 
 # ---------------------------------------------------------------- building blocks
@@ -791,9 +833,21 @@ func _build_room() -> void:
 	var x1 := room.end.x
 	var z0 := room.position.y
 	var z1 := room.end.y
-	# back wall (tall), front wall (low)
+	# back and front wall
 	_wall(body, wall_mat, Vector3(0, WALL_H / 2, z0 - w / 2), Vector3(room.size.x + 2 * w, WALL_H, w))
-	_wall(body, wall_mat, Vector3(0, FRONT_WALL_H / 2, z1 + w / 2), Vector3(room.size.x + 2 * w, FRONT_WALL_H, w))
+	_wall(body, wall_mat, Vector3(0, WALL_H / 2, z1 + w / 2), Vector3(room.size.x + 2 * w, WALL_H, w))
+	# ceiling with wooden beams (casts no shadow, so the lights still reach the room)
+	var ceil_mi := MeshInstance3D.new()
+	var cm := PlaneMesh.new()
+	cm.size = room.size + Vector2(2 * w, 2 * w)
+	cm.flip_faces = true
+	ceil_mi.mesh = cm
+	ceil_mi.material_override = _stone(Color(0.22, 0.19, 0.26), Color(0.28, 0.24, 0.32), Vector2(1.1, 1.1), 0.0)
+	ceil_mi.position = Vector3(0, WALL_H, 0)
+	ceil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ceil_mi)
+	for bx in [-8.0, -4.0, 0.0, 4.0, 8.0]:
+		_part(self, m_box, Color(0.3, 0.19, 0.11), Vector3(bx, WALL_H - 0.15, 0), Vector3(0.3, 0.3, room.size.y), Vector3.ZERO, "", false)
 	# side walls with a door in the middle (hero comes in left, leaves right)
 	for sx in [-1.0, 1.0]:
 		var x: float = x0 - w / 2 if sx < 0 else x1 + w / 2
@@ -814,7 +868,7 @@ func _build_room() -> void:
 			_part(self, m_box, Color(0.38, 0.24, 0.14), Vector3(x - sx * 0.32, 1.1, dz * (DOOR_HALF + 0.08)), Vector3(0.12, 2.2, 0.16))
 		_part(self, m_box, Color(0.38, 0.24, 0.14), Vector3(x - sx * 0.32, 2.25, 0), Vector3(0.12, 0.16, DOOR_HALF * 2 + 0.3))
 
-	# Pillars (two tall at the back, two broken stumps in front so they never hide the player)
+	# Pillars (two tall ones at the back, two broken stumps in front)
 	for i in 4:
 		var c: Vector2 = obstacles[i][0]
 		var h := WALL_H if c.y < 0 else 1.0
@@ -848,7 +902,8 @@ func _build_room() -> void:
 		cs.position = Vector3(c.x, 0.5, c.y)
 		body.add_child(cs)
 	# Torches on the back wall and the side walls
-	for p: Vector3 in [Vector3(-7.5, 2.0, z0 + 0.05), Vector3(0, 2.0, z0 + 0.05), Vector3(7.5, 2.0, z0 + 0.05), Vector3(x0 + 0.05, 2.0, -4.0), Vector3(x1 - 0.05, 2.0, -4.0)]:
+	for p: Vector3 in [Vector3(-7.5, 2.0, z0 + 0.05), Vector3(0, 2.0, z0 + 0.05), Vector3(7.5, 2.0, z0 + 0.05), Vector3(x0 + 0.05, 2.0, -4.0), Vector3(x1 - 0.05, 2.0, -4.0),
+			Vector3(-5.0, 2.0, z1 - 0.05), Vector3(5.0, 2.0, z1 - 0.05)]:
 		var holder := Node3D.new()
 		holder.position = p
 		add_child(holder)
@@ -861,7 +916,7 @@ func _build_room() -> void:
 		light.light_color = Color(1.0, 0.62, 0.3)
 		light.omni_range = 8.0
 		light.omni_attenuation = 1.2
-		var inward := Vector3(0, 0, 0.6) if p.z < -5 else Vector3(-signf(p.x) * 0.6, 0, 0)
+		var inward := Vector3(0, 0, -signf(p.z) * 0.6) if absf(p.z) > 5 else Vector3(-signf(p.x) * 0.6, 0, 0)
 		light.position = inward + Vector3(0, 0.2, 0)
 		holder.add_child(light)
 		torches.append({"light": light, "flame": flame, "seed": p.x * 1.7 + p.z})
@@ -879,33 +934,56 @@ func _build_player() -> void:
 	cs.shape = sh
 	cs.position = Vector3(0, 0.7, 0)
 	player.add_child(cs)
-	player_model = Node3D.new()
-	player.add_child(player_model)
-	var pm := player_model
-	var dress := Color(0.36, 0.25, 0.52)
-	var skin := Color(1.0, 0.86, 0.76)
-	var hair := Color(0.45, 0.28, 0.22)
-	_part(pm, m_cone, dress, Vector3(0, 0.45, 0), Vector3(0.85, 0.9, 0.85))
-	_part(pm, m_box, Color(0.95, 0.92, 0.88), Vector3(0, 0.38, 0.22), Vector3(0.3, 0.45, 0.04), Vector3(-0.42, 0, 0))
-	_part(pm, m_sphere, dress, Vector3(0, 0.82, 0), Vector3(0.36, 0.3, 0.3))
-	# big chibi head
-	_part(pm, m_sphere, hair, Vector3(0, 1.22, -0.06), Vector3(0.66, 0.6, 0.62))
-	_part(pm, m_sphere, hair, Vector3(0, 0.98, -0.18), Vector3(0.5, 0.55, 0.32))
-	_part(pm, m_sphere, skin, Vector3(0, 1.14, 0.06), Vector3(0.56, 0.5, 0.5))
-	# maid headband on top of the head
-	_part(pm, m_box, Color.WHITE, Vector3(0, 1.5, -0.02), Vector3(0.46, 0.08, 0.12), Vector3(-0.15, 0, 0))
-	for sx in [-1.0, 1.0]:
-		_part(pm, m_sphere, Color.WHITE, Vector3(sx * 0.16, 1.54, -0.02), Vector3(0.14, 0.12, 0.1))
-	_eyes(pm, Vector3(0, 1.15, 0.28), 0.12, 0.07)
-	for sx in [-1.0, 1.0]:
-		_part(pm, m_sphere, Color(1.0, 0.6, 0.65, 0.7), Vector3(sx * 0.18, 1.05, 0.27), Vector3(0.09, 0.05, 0.03), Vector3.ZERO, "", false)
-	# broom in the right hand
+	# First person: no body, only the camera at eye height and the broom held in front of it.
+	camera = Camera3D.new()
+	camera.position = Vector3(0, EYE_H, 0)
+	player.add_child(camera)
+	_center_view_on(view_center)
 	broom_pivot = Node3D.new()
-	broom_pivot.position = Vector3(0.38, 0.8, 0.15)
-	pm.add_child(broom_pivot)
-	_part(broom_pivot, m_cyl, Color(0.6, 0.42, 0.25), Vector3(0, -0.1, 0.05), Vector3(0.06, 1.2, 0.06))
-	_part(broom_pivot, m_cone, Color(0.98, 0.82, 0.45), Vector3(0, -0.72, 0.05), Vector3(0.4, 0.4, 0.2))
-	_part(broom_pivot, m_cyl, Color(0.85, 0.3, 0.4), Vector3(0, -0.53, 0.05), Vector3(0.14, 0.05, 0.14))
+	camera.add_child(broom_pivot)
+	# The pivot is the hand; the broom hangs down from it and gets tilted forward in _animate_player().
+	_part(broom_pivot, m_cyl, Color(0.6, 0.42, 0.25), Vector3(0, -0.35, 0), Vector3(0.035, 1.3, 0.035), Vector3.ZERO, "", false)
+	_part(broom_pivot, m_cyl, Color(0.85, 0.3, 0.4), Vector3(0, -0.98, 0), Vector3(0.08, 0.04, 0.08), Vector3.ZERO, "", false)
+	_part(broom_pivot, m_cone, Color(0.98, 0.82, 0.45), Vector3(0, -1.14, 0), Vector3(0.24, 0.3, 0.12), Vector3.ZERO, "", false)
+	# maid's hand with a white cuff
+	_part(broom_pivot, m_sphere, Color(1.0, 0.86, 0.76), Vector3(0, 0, 0), Vector3(0.065, 0.08, 0.065), Vector3.ZERO, "", false)
+	_part(broom_pivot, m_cyl, Color.WHITE, Vector3(0, 0.055, 0), Vector3(0.07, 0.035, 0.07), Vector3.ZERO, "", false)
+
+
+## The shop covers the right part of the screen, so the camera's straight-ahead direction is moved
+## to the middle of the free dungeon area (instead of the middle of the window).
+func _center_view_on(p: Vector2) -> void:
+	var near := 0.05
+	var h := 2.0 * near * tan(deg_to_rad(35.0))  # 70 degrees vertical field of view
+	var screen := Vector2(1280, 720)
+	var off := Vector2(screen.x / 2 - p.x, p.y - screen.y / 2) / screen.y * h
+	camera.set_frustum(h, off, near, 200.0)
+
+
+## Crosshair in the middle of the dungeon view and a hint while the mouse is free.
+func _build_hud() -> void:
+	hud = CanvasLayer.new()
+	hud.layer = -1  # below the shop and the top bar
+	add_child(hud)
+	crosshair = Control.new()
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crosshair.position = view_center
+	crosshair.draw.connect(func():
+		crosshair.draw_circle(Vector2.ZERO, 4.0, Color(0.1, 0.05, 0.15, 0.6))
+		crosshair.draw_circle(Vector2.ZERO, 2.5, Color(1, 1, 1, 0.9))
+		crosshair.draw_arc(Vector2.ZERO, 11.0, 0, TAU, 32, Color(1, 1, 1, 0.35), 1.5, true))
+	hud.add_child(crosshair)
+	hint = Label.new()
+	hint.text = "Klick ins Bild, um dich umzuschauen  ·  Esc gibt die Maus wieder frei"
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(1, 0.97, 1, 0.9))
+	hint.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.16))
+	hint.add_theme_constant_override("outline_size", 6)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.size = Vector2(800, 24)
+	hint.position = view_center + Vector2(-400, 40)
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(hint)
 
 
 func _build_effects() -> void:

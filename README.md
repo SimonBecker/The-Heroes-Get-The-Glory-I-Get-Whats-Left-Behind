@@ -5,13 +5,15 @@ Ein gemütliches Incremental-Aufräumspiel im Isekai-Stil (inspiriert von *Sort 
 Der Isekai-Held ist gerade durch den Dungeon gestürmt, hat alle Monster umgehauen und ein riesiges Chaos hinterlassen.
 Du räumst auf, damit **Göttin Lumina** den Dungeon wieder mit frischen Monstern für den nächsten Helden bestücken kann.
 
-## 3D-Testversion
+## 3D-Version (Ego-Perspektive)
 
-Das Spiel startet jetzt in einer **3D-Testversion**: ein begehbarer Dungeon-Raum, in dem du als Dungeon-Hüterin mit dem Besen herumläufst.
+Das Spiel startet in der **3D-Version**: Du stehst als Dungeon-Hüterin selbst im Dungeon-Raum (First-Person) und hast den Besen in der Hand.
 
-- **Laufen:** WASD oder Pfeiltasten, alternativ die Maustaste (bzw. den Finger) gedrückt halten, dann läuft sie zum Mauszeiger.
-- **Putzen:** Alles im gestrichelten Kreis um dich herum wird automatisch weggeputzt.
-- **Zoomen:** Mausrad oder Trackpad-Geste.
+- **Umschauen:** Einmal ins Bild klicken, dann schaust du dich mit der Maus um. **Esc** gibt die Maus wieder frei (z. B. für den Putz-Laden).
+- **Laufen:** W/S oder Pfeil hoch/runter, A/D zur Seite. Alternativ die linke Maustaste gedrückt halten, dann läufst du geradeaus.
+- **Drehen ohne Maus:** Pfeil links/rechts oder Q/E.
+- **Putzen:** Der gestrichelte Kreis liegt dort auf dem Boden, wo du hinschaust (höchstens ein paar Schritte weit weg). Alles darin wird automatisch weggeputzt.
+- **Held hereinlassen:** Knopf anklicken oder **Leertaste** drücken.
 - Bei den letzten paar Teilen zeigen gelbe Pfeile, wo noch etwas liegt.
 
 Mana, Upgrades, Helden und Speichern funktionieren genauso wie in 2D (eigener Spielstand). Über den Knopf unten im Putz-Laden kannst du jederzeit zwischen 2D und 3D wechseln.
