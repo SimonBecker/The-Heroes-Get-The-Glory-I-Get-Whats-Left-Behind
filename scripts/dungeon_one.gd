@@ -14,6 +14,7 @@ const StoneShader := preload("res://scripts/stone.gdshader")
 const GlowShader := preload("res://scripts/glow_sprite.gdshader")
 const VignetteShader := preload("res://scripts/vignette.gdshader")
 const LuminaModel := preload("res://scripts/lumina_model.gd")
+const HeroBook := preload("res://scripts/hero_book.gd")
 const SAVE_PATH := "user://dungeon_1.json"
 const OLD_PROTOTYPE := "res://main_3d.tscn"
 
@@ -174,6 +175,7 @@ var talk_panel: PanelContainer
 var talk_title: Label
 var talk_text: Label
 var talk_box: VBoxContainer
+var hero_book: Control
 var gossip_next := 0
 
 # Helm-Schleim, the helper (found in the boss room)
@@ -3276,7 +3278,7 @@ func _build_effects() -> void:
 # ---------------------------------------------------------------- Lumina in person
 
 func _menu_open() -> bool:
-	return shelf_panel.visible or talk_panel.visible
+	return shelf_panel.visible or talk_panel.visible or hero_book.visible
 
 
 ## Goddess Lumina: floats next to her seal in the base camp. Walk up to her and press E to talk.
@@ -3316,7 +3318,7 @@ func _update_lumina(delta: float) -> void:
 	lumina_name.visible = to.length() < 9.0
 	if rng.randf() < delta * 3.0:
 		_spark(lumina.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.9, 0.6))
-	if lumina_away > 0.0 and not talk_panel.visible:
+	if lumina_away > 0.0 and not talk_panel.visible and not hero_book.visible:
 		lumina_away -= delta
 		if lumina_away <= 0.0:
 			_lumina_teleport(LUMINA_HOME, 0.0)
@@ -3402,6 +3404,10 @@ func _build_talk_ui() -> void:
 	hero_banner.visible = false
 	ui.add_child(hero_banner)
 
+	hero_book = HeroBook.new()
+	hero_book.closed.connect(_hero_book_closed)
+	ui.add_child(hero_book)
+
 
 func _open_talk() -> void:
 	bubble.visible = false
@@ -3425,6 +3431,17 @@ func _close_talk() -> void:
 	set_mouse_look(true)
 
 
+## Lumina hands over her book. Closing it leads back to the talk.
+func _open_hero_book() -> void:
+	talk_panel.visible = false
+	hero_book.open(run)
+
+
+func _hero_book_closed() -> void:
+	talk_panel.visible = true
+	_talk("Na, wer ist dein Lieblingsheld? Also, vom Aussehen her. Vom Dreck her mag ich keinen.")
+
+
 ## Shows Lumina's answer and the things Ysabael can ask next.
 func _talk(text: String) -> void:
 	talk_text.text = text
@@ -3443,6 +3460,7 @@ func _talk(text: String) -> void:
 		talk_box.add_child(btn)
 	add.call("Wie sauber ist der Dungeon?", func(): _talk(_talk_status()), true)
 	add.call("Wer ist da gerade durchgerannt?" if hero.is_empty() else "Wer ist das da im Dungeon?", func(): _talk(_talk_heroes()), true)
+	add.call("Zeig mir das Heldenbuch!", _open_hero_book, true)
 	add.call("Erzähl mal was!", func():
 		_talk(D.GOSSIP[gossip_next % D.GOSSIP.size()])
 		gossip_next += 1, true)
@@ -3483,16 +3501,8 @@ func _talk_status() -> String:
 func _talk_heroes() -> String:
 	var h := _hero_for_run(run)
 	var text: String = ("Gerade drin: " if not hero.is_empty() else "Zuletzt hier: ") + h["bio"]
-	var counts := {}
-	for r in range(1, run + 1):
-		var id: String = _hero_for_run(r)["name"]
-		counts[id] = counts.get(id, 0) + 1
-	var book: Array = []
-	for id in counts:
-		book.append("%s: %d×" % [id, counts[id]])
-	text += "\n\nHeldenbuch (so oft schon durchgerannt): " + ", ".join(book)
 	var nxt := _hero_for_run(run + 1)
-	text += "\nAls Nächstes auf der Liste: %s, %s." % [nxt["name"], nxt["title"]]
+	text += "\n\nAls Nächstes auf der Liste: %s, %s." % [nxt["name"], nxt["title"]]
 	return text
 
 
