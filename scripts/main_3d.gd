@@ -1,6 +1,6 @@
 extends "res://scripts/main.gd"
-## 3D test version: same game state, upgrades, UI and saving as the 2D version,
-## but the dungeon is a walkable 3D room (dungeon_3d.gd).
+## 3D version: same game state, upgrades, UI and saving as the 2D version,
+## but the dungeon is a 3D room the player walks through in first person (dungeon_3d.gd).
 
 const Dungeon3D := preload("res://scripts/dungeon_3d.gd")
 
@@ -13,7 +13,26 @@ func _init() -> void:
 
 
 func _create_dungeon() -> Node:
-	return Dungeon3D.new()
+	var d := Dungeon3D.new()
+	d.view_center = _stage_rect().get_center()  # crosshair in the middle of the visible dungeon
+	return d
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	# Space or Enter lets the next hero in, so the mouse is not needed for it.
+	if event.pressed and not event.echo and action_button.visible:
+		if event.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+			_on_action_pressed()
+
+
+func _on_goddess_ready() -> void:
+	super._on_goddess_ready()
+	action_button.text = "Held hereinlassen! (Leertaste)"
+
+
+func _on_action_pressed() -> void:
+	super._on_action_pressed()
+	dungeon.set_mouse_look(true)
 
 
 func _stage_rect() -> Rect2:
