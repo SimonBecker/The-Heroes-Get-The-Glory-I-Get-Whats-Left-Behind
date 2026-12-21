@@ -5,24 +5,31 @@ Ein gemütliches Incremental-Aufräumspiel im Isekai-Stil (inspiriert von *Sort 
 Der Isekai-Held ist gerade durch den Dungeon gestürmt, hat alle Monster umgehauen und ein riesiges Chaos hinterlassen.
 Du räumst auf, damit **Göttin Lumina** den Dungeon wieder mit frischen Monstern für den nächsten Helden bestücken kann.
 
-## Sortier-Testraum (Startszene)
+## Dungeon 1 (Startszene)
 
-Das Spiel startet im **Sortier-Testraum**: ein kleiner Raum, in dem du als Hexe **Ysabael** den Sortier-Loop aus dem Game-Design-Dokument ausprobierst.
+Das Spiel startet im **ersten Dungeon**. Rüstella, die Scharlach-Ritterin, ist durchgestürmt, und du räumst als Hexe **Ysabael** hinter ihr auf.
 
-- **Putzregal** (links am Start): hinlaufen und **E** drücken. Dort nimmst du **Besen** und **Anti-Schleim-Spray** und kaufst mit Mana Verbesserungen (Beutel Stufe 2, Sprühdüse fein, Putzschuhe).
-- **Zielen:** Geputzt wird nur im kleinen Kreis unter dem Fadenkreuz. Linke Maustaste gedrückt halten. Der Kreis wird grün, wenn das Werkzeug passt, und orange, wenn nicht.
-- **Werkzeug wechseln:** Taste **1** / **2** oder Mausrad.
-- **Falsches Werkzeug** verschmiert den Fleck nur (er wird größer), es gibt keinen Fortschritt.
-- **Beutel:** fasst 6 Einheiten und immer nur eine Sorte Dreck. Ein fertiger Fleck ist eine Einheit. Saubere Flecken ohne Verschmieren geben **Glanz-Bonus**.
-- **Abgabe:** Staub in die **Schuttrutsche**, Schleim ins **Schleimfass** (E drücken). Dafür gibt es Mana, mit Bonus für einen vollen Beutel.
-- Ist der ganze Raum sauber, gibt es einen Bonus, und mit **R** kommt neuer Dreck.
-- **Esc** gibt die Maus frei. Im Putzregal kommst du unten zum alten 3D-Prototyp.
+- **Aufbau:** drei Bereiche mit zusammen 10 Räumen und Gängen.
+  - *Bereich 1:* Basislager (Putzregal, Schuttrutsche, Schleimfass, Siegel der Göttin), Eingangsgang, Vorratskammer
+  - *Bereich 2:* Kreuzung, Fallenraum, Schatzkammer (mit der **Schatztruhe** für Heldenkram)
+  - *Bereich 3:* Wachraum (dort hängt die **Greifzange**), Gang und der große **Bossraum** mit König Wabbel
+- **Siegel der Göttin:** leuchtet heller, je sauberer der Dungeon ist (ein Edelstein pro Bereich). Ist ein Bereich zu 80 % sauber, öffnet Lumina die versiegelte Tür zum nächsten.
+- **Saubere Räume** geben einen kleinen Mana-Bonus, und die Monster ziehen sichtbar wieder ein (Schleime, Golems, Fledermäuse, ein Mimic). Ist der Bossraum sauber, steht König Wabbel wieder auf.
+- **Boss-Loot:** Im Bossraum (und ein bisschen im Wachraum und in der Schatzkammer) liegt Heldenkram: leere Trankflaschen, Helme, Schilde, zerbrochene Schwerter, Kuchenschachteln, Selfie-Stäbe, Schwerter in den Wänden. Den sammelst du mit der **Greifzange** (Taste 3) und bringst ihn zur Schatztruhe.
+- **Geheimnisse:** Drei Wände sind hohl. Rüstellas Fußspuren führen hin, und die Wände haben feine Risse. Hinschauen und **E** drücken. In jedem Geheimraum liegt ein Fund fürs **Sammelalbum** (im Putzregal), einer davon ist der legendäre Schatz des Dungeons.
+- **Karte:** klein oben rechts, groß mit **M**. Sie zeigt nur Räume, in denen du schon warst, und färbt sie golden, wenn sie sauber sind.
+- **Putzen** wie im alten Testraum: Fadenkreuz auf einen Fleck, linke Maustaste halten. Falsches Werkzeug verschmiert nur. Ein Beutel fasst nur eine Sorte.
+- **Verbesserungen** im Putzregal: Beutel Stufe 2 und 3, Sprühdüse, Putzschuhe, breiter Besenkopf, Abgabe-Portal an der Kreuzung, Fleckensucher (zeigt übrige Flecken auf der Karte).
+- Ist der ganze Dungeon sauber, lässt Lumina mit **R** den nächsten Helden durch: neuer Dreck, die Türen bleiben offen.
 
-Mana und gekaufte Verbesserungen werden gespeichert (`user://sortier_testraum.json`). Die Zahlen stehen oben in `scripts/sort_room.gd`.
+Alles wird automatisch gespeichert (`user://dungeon_1.json`): sauber gemachte Flecken, Mana, Werkzeuge, Türen, Geheimräume, Album und wo du stehst.
+Im Putzregal gibt es unten „Spielstand zurücksetzen“ und den Weg zum alten 3D-Prototyp.
+
+Den Grundriss kannst du in `scripts/dungeon_data.gd` als Text-Karte ändern (ein Zeichen = ein Meter). Dort stehen auch Räume, Dreck-Mengen, Texte und Preise.
 
 ## 3D-Version (Ego-Perspektive)
 
-In der **3D-Version** (erreichbar über das Putzregal im Testraum) stehst du als Dungeon-Hüterin selbst im Dungeon-Raum (First-Person) und hast den Besen in der Hand.
+In der **3D-Version** (erreichbar über das Putzregal im Dungeon) stehst du als Dungeon-Hüterin selbst im Dungeon-Raum (First-Person) und hast den Besen in der Hand.
 
 - **Umschauen:** Einmal ins Bild klicken, dann schaust du dich mit der Maus um. **Esc** gibt die Maus wieder frei (z. B. für den Putz-Laden).
 - **Laufen:** W/S oder Pfeil hoch/runter, A/D zur Seite. Alternativ die linke Maustaste gedrückt halten, dann läufst du geradeaus.
@@ -63,7 +70,8 @@ Selbst als Web-Version exportieren: *Projekt → Exportieren… → Web* (beim e
 
 | Datei | Inhalt |
 | --- | --- |
-| `scripts/sort_room.gd` | Sortier-Testraum: Putzregal, Werkzeuge, Flecken, Beutel, Abgabepunkte, Mana |
+| `scripts/dungeon_one.gd` | Dungeon 1: baut den Dungeon aus der Text-Karte, Putzen, Sortieren, Türen, Geheimnisse, Monster, Boss, Karte, Speichern |
+| `scripts/dungeon_data.gd` | Text-Karte des Dungeons, Räume, Dreck-Mengen, Heldenkram, Fundstücke, Upgrades, Texte der Göttin |
 | `scripts/main.gd` | Spielstand, Upgrades, Oberfläche, Speichern (für 2D und 3D) |
 | `scripts/main_3d.gd` | Anpassungen für die 3D-Version (eigener Spielstand, Besen-Größen in Metern) |
 | `scripts/dungeon_3d.gd` | 3D-Raum, Spielfigur, Kamera, Dreck, Monster, Held, Göttin, Effekte |
