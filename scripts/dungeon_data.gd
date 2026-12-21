@@ -10,28 +10,42 @@ extends RefCounted
 
 const MAP := [
 	"",
-	"",
-	"                                      XXXXXXXXXXXXXXXXXX",
-	"                                      XXXXXXXXXXXXXXXXXX",
-	"                                      XXXXXXXXXXXXXXXXXX",
-	"                                      XXXoXXXXXXXXXXoXXX",
-	"                                      XXXXXXXXXXXXXXXXXX",
-	"                                      XXXXXXXXXXXXXXXXXX pppp",
-	"                                      XXXXXXXXXXXXXXXXXX pppp",
-	"                                      XXXXXXXXXXXXXXXXXXSpppp",
+	"                       MMMMMMMMMMM",
+	"                       MMMMMMMMMMM",
+	"                       MMMMMMMMMMM",
+	"                       MMMMMMMMMMMcccccccccccccccccc",
+	"                       MMMMMMMMMMMcccccccccccccccccc",
+	"                       MMMMMMMMMMMcccccccccccccccccc",
+	"                       MMMMMMMMMMM               ccc",
+	"                       MMMMMMMMMMM               ccc",
+	"                       MMMMMMMMMMM               ccc",
+	"                           ddd                   ccc",
+	"      YYYYYYYYYYY          ddd                   ccc",
+	"      YYYYYYYYYYY          ddd                   ccc",
+	"      YYYYYYYYYYY     RRRRRRRRRRRRR              ccc",
+	" kkkk YYYoYYYoYYY     RRRRRRRRRRRRR              ccc",
+	" kkkk YYYYYYYYYYYdddddRRRRRRRRRRRRR              ccc",
+	" kkkkSYYYYYYYYYYYdddddRRRoRRRRRoRRR   XXXXXXXXXXXXXXXXXX",
+	" kkkk YYYYYYYYYYYdddddRRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
+	" kkkk YYYoYYYoYYY     RRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
+	"      YYYYYYYYYYY     RRRRRRRRRRRRR   XXXoXXXXXXXXXXoXXX",
+	"      YYYYYYYYYYY     RRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
+	"      YYYYYYYYYYY          ddd        XXXXXXXXXXXXXXXXXX pppp",
+	"                           ddd        XXXXXXXXXXXXXXXXXX pppp",
+	"                           ddd        XXXXXXXXXXXXXXXXXXSpppp",
 	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX pppp",
 	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX pppp",
-	"                        WWWWWWWWWcccccXXXXXXXXXXXXXXXXXX",
-	"                        WWWWWWWWWcccccXXXXXXXXXXXXXXXXXX",
-	"                        WWWWWWWWWcccccXXXoXXXXXXXXXXoXXX",
-	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
-	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
-	"                           222        XXXXXXXXXXXXXXXXXX",
-	"                           bbb",
-	"                           bbb",
-	"                           bbb",
-	"                           bbb",
-	"                       KKKKKKKKKKK",
+	"         JJJJJJJJJ      WWWWWWWWWuuuu XXXXXXXXXXXXXXXXXX",
+	"    eeee JJJJJJJJJ      WWWWWWWWWuuuuSXXXXXXXXXXXXXXXXXX",
+	"    eeee JJJJJJJJJbbbbb WWWWWWWWWuuuu XXXoXXXXXXXXXXoXXX",
+	"    eeeeSJJJJJJJJJbbbbb WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
+	"    eeee JJJJJJJJJbbbbb WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
+	"    eeee JJJJJJJJJ  bbb    222        XXXXXXXXXXXXXXXXXX",
+	"         JJJJJJJJJ  bbb    bbb",
+	"         JJJJJJJJJ  bbbbbb bbb",
+	"            bbb     bbbbbb bbb",
+	"            bbb     bbbbbb bbb",
+	"            bbb        KKKKKKKKKKK",
 	"         FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
 	"         FFFFFFFFF     KKoKKKKKoKK     TTTTTTTT",
 	"   ttttt FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
@@ -39,57 +53,75 @@ const MAP := [
 	"   tttttSFFFFFFFFFbbbbbKKKKKKKKKKKbbbbbTTTTTTTT",
 	"   ttttt FFFFFFFFFbbbbbKKKKKKKKKKKbbbbbTTTTTTTT",
 	"   ttttt FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
-	"         FFFFFFFFF     KKoKKKKKoKK     TTTTTTTT",
-	"         FFFFFFFFF     KKKKKKKKKKK",
-	"                       KKKKKKKKKKK",
-	"                           111",
+	"         FFFFFFFFF     KKoKKKKKoKK       bbb",
+	"         FFFFFFFFF     KKKKKKKKKKK       bbb",
+	"                       KKKKKKKKKKK       bbb",
+	"                           111         LLLLLLLLL",
+	"            VVVVVVVV       aaa         LLLLLLLLL",
+	"            VVVVVVVV       aaa sss     LLLLLLLLL",
+	"            VVVVVVVV       aaaSsss     LLLLLLLLL",
+	"            VVVVVVVVaaaaaaaaaa sss     LLLLLLLLL",
+	"            VVVVVVVVaaaaaaaaaa         LLLLLLLLL",
+	"            VVVVVVVVaaaaaaaaaa         LLLLLLLLL",
+	"            VVVVVVVV       aaa         LLLLLLLLL",
 	"            VVVVVVVV       aaa",
-	"            VVVVVVVV       aaa sss",
-	"            VVVVVVVV       aaaSsss",
-	"            VVVVVVVVaaaaaaaaaa sss",
-	"            VVVVVVVVaaaaaaaaaa",
-	"            VVVVVVVVaaaaaaaaaa",
-	"            VVVVVVVV       aaa",
-	"            VVVVVVVV       aaa",
-	"                           aaa",
-	"                           aaa",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBoBBBBoBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
-	"                     BBBBBBBBBBBBBB",
+	"            ggg            aaa",
+	"            ggg            aaa",
+	"            ggg      BBBBBBBBBBBBBB",
+	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
+	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
+	"qqq GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
+	"qqq GGGoGGGGGGGggggggBBBBoBBBBoBBBB    ZZZZZZZZZ",
+	"qqqSGGGGGGGGGGGggggggBBBBBBBBBBBBBBggggZZZZZZZZZ",
+	"qqq GGGGGGGGGGGggggggBBBBBBBBBBBBBBggggZZZZZZZZZ",
+	"qqq GGGGGGGoGGG      BBBBBBBBBBBBBBggggZZZZZZZZZ",
+	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
+	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
+	"    GGGGGGGGGGG      BBBBBBBBBBBBBB",
 	"                     BBBBBBBBBBBBBB",
 	"",
 	"",
 ]
-const ORIGIN := Vector2(28, 50)  # map cell (28, 50) is the world origin (middle of the base camp)
+const ORIGIN := Vector2(28, 64)  # map cell (28, 64) is the world origin (middle of the base camp)
 
 ## dirt: counts of floor dust, floor slime, slime on the walls, hero loot on the floor, swords in the walls
 ## dust_look: how the dust looks in this room (all of it is swept with the broom)
 ## monsters: who moves back in once the room is spotless
 const ROOMS := {
-	"B": {"name": "Basislager", "area": 1, "h": 3.2, "dirt": {"dust": 9, "slime": 6, "wall": 3}, "dust_look": ["staub", "kuchen"], "monsters": [["slime", 2]]},
-	"a": {"name": "Eingangsgang", "area": 1, "h": 3.0, "dirt": {"dust": 4, "slime": 3, "wall": 2}, "dust_look": ["staub"], "monsters": [["bat", 1]]},
-	"V": {"name": "Vorratskammer", "area": 1, "h": 3.0, "dirt": {"dust": 6, "slime": 4, "wall": 2}, "dust_look": ["kuchen", "staub"], "monsters": [["slime", 1], ["golem", 1]]},
+	# Bereich 1: Eingang. A loop (Basislager - Eingangsgang - Vorratskammer - Pilzgrotte - Basislager) and a dead end.
+	"B": {"name": "Basislager", "area": 1, "h": 3.2, "dirt": {"dust": 21, "slime": 15, "wall": 5}, "dust_look": ["staub", "kuchen"], "monsters": [["slime", 2]]},
+	"a": {"name": "Eingangsgang", "area": 1, "h": 3.0, "dirt": {"dust": 7, "slime": 5, "wall": 4}, "dust_look": ["staub"], "monsters": [["bat", 1]]},
+	"V": {"name": "Vorratskammer", "area": 1, "h": 3.0, "dirt": {"dust": 14, "slime": 8, "wall": 4, "loot": 3}, "dust_look": ["kuchen", "staub"], "monsters": [["slime", 1], ["golem", 1]]},
+	"g": {"name": "Moosgang", "area": 1, "h": 2.8, "dirt": {"dust": 6, "slime": 4, "wall": 3}, "dust_look": ["staub"], "monsters": []},
+	"G": {"name": "Pilzgrotte", "area": 1, "h": 3.4, "dirt": {"dust": 17, "slime": 13, "wall": 5, "loot": 3}, "dust_look": ["staub", "glitzer"], "monsters": [["slime", 2], ["bat", 1]]},
+	"Z": {"name": "Monster-Schlafsaal", "area": 1, "h": 2.8, "dirt": {"dust": 14, "slime": 8, "wall": 4, "loot": 3}, "dust_look": ["kuchen", "staub"], "monsters": [["golem", 1], ["slime", 1]]},
 	"s": {"name": "Geheimnische", "area": 1, "h": 2.6, "secret": true},
-	"K": {"name": "Kreuzung", "area": 2, "h": 3.6, "dirt": {"dust": 8, "slime": 6, "wall": 3}, "dust_look": ["glitzer", "staub"], "monsters": [["golem", 1], ["slime", 2], ["bat", 1]]},
-	"b": {"name": "Seitengang", "area": 2, "h": 3.0, "dirt": {"dust": 4, "slime": 3, "wall": 1}, "dust_look": ["staub", "glitzer"], "monsters": []},
-	"F": {"name": "Fallenraum", "area": 2, "h": 3.2, "dirt": {"dust": 7, "slime": 4, "wall": 2}, "dust_look": ["staub"], "monsters": [["golem", 2]]},
-	"T": {"name": "Schatzkammer", "area": 2, "h": 3.2, "dirt": {"dust": 5, "slime": 3, "wall": 1, "loot": 3}, "dust_look": ["glitzer"], "monsters": [["mimic", 1], ["slime", 1]]},
+	"q": {"name": "Pilz-Versteck", "area": 1, "h": 2.6, "secret": true},
+	# Bereich 2: Kreuzung. A loop (Kreuzung - Fallenraum - Kerker - Kreuzung) and the treasury with the lab below it.
+	"K": {"name": "Kreuzung", "area": 2, "h": 3.6, "dirt": {"dust": 18, "slime": 13, "wall": 5, "loot": 3}, "dust_look": ["glitzer", "staub"], "monsters": [["golem", 1], ["slime", 2], ["bat", 1]]},
+	"b": {"name": "Seitengang", "area": 2, "h": 3.0, "dirt": {"dust": 13, "slime": 9, "wall": 5}, "dust_look": ["staub", "glitzer"], "monsters": []},
+	"F": {"name": "Fallenraum", "area": 2, "h": 3.2, "dirt": {"dust": 15, "slime": 10, "wall": 4, "loot": 3}, "dust_look": ["staub"], "monsters": [["golem", 2]]},
+	"J": {"name": "Kerker", "area": 2, "h": 2.8, "dirt": {"dust": 15, "slime": 11, "wall": 5, "loot": 3}, "dust_look": ["staub"], "monsters": [["bat", 2], ["slime", 1]]},
+	"T": {"name": "Schatzkammer", "area": 2, "h": 3.2, "dirt": {"dust": 11, "slime": 7, "wall": 3, "loot": 7}, "dust_look": ["glitzer"], "monsters": [["mimic", 1], ["slime", 1]]},
+	"L": {"name": "Alchemielabor", "area": 2, "h": 3.2, "dirt": {"dust": 13, "slime": 15, "wall": 6, "loot": 4}, "dust_look": ["glitzer", "staub"], "monsters": [["slime", 2], ["golem", 1]]},
 	"t": {"name": "Geheime Bibliothek", "area": 2, "h": 2.6, "secret": true},
-	"W": {"name": "Wachraum", "area": 3, "h": 3.2, "dirt": {"dust": 6, "slime": 4, "wall": 2, "loot": 3}, "dust_look": ["staub", "kuchen"], "monsters": [["golem", 1], ["bat", 2]]},
-	"c": {"name": "Gang zum Bossraum", "area": 3, "h": 3.0, "dirt": {"dust": 2, "slime": 2, "wall": 1}, "dust_look": ["glitzer"], "monsters": []},
-	"X": {"name": "Bossraum", "area": 3, "h": 5.0, "dirt": {"dust": 12, "slime": 8, "wall": 4, "loot": 16, "wall_loot": 4}, "dust_look": ["glitzer", "kuchen", "staub"], "monsters": [["slime", 3], ["bat", 2]]},
+	"e": {"name": "Vergessene Zelle", "area": 2, "h": 2.6, "secret": true},
+	# Bereich 3: Bossraum. A long way round to the boss, a side crypt, and a secret shortcut back.
+	"W": {"name": "Wachraum", "area": 3, "h": 3.2, "dirt": {"dust": 13, "slime": 8, "wall": 4, "loot": 4}, "dust_look": ["staub", "kuchen"], "monsters": [["golem", 1], ["bat", 2]]},
+	"d": {"name": "Dunkler Gang", "area": 3, "h": 3.0, "dirt": {"dust": 6, "slime": 4, "wall": 4}, "dust_look": ["staub"], "monsters": []},
+	"R": {"name": "Rüstkammer", "area": 3, "h": 3.4, "dirt": {"dust": 17, "slime": 10, "wall": 4, "loot": 11, "wall_loot": 4}, "dust_look": ["glitzer", "staub"], "monsters": [["golem", 2], ["mimic", 1]]},
+	"Y": {"name": "Krypta", "area": 3, "h": 3.0, "dirt": {"dust": 20, "slime": 10, "wall": 5, "loot": 3}, "dust_look": ["staub"], "monsters": [["bat", 3]]},
+	"M": {"name": "Spiegelsaal", "area": 3, "h": 4.0, "dirt": {"dust": 17, "slime": 13, "wall": 5, "loot": 8}, "dust_look": ["glitzer", "kuchen"], "monsters": [["slime", 2], ["bat", 1]]},
+	"c": {"name": "Gang zum Bossraum", "area": 3, "h": 3.0, "dirt": {"dust": 10, "slime": 7, "wall": 4}, "dust_look": ["glitzer", "staub"], "monsters": []},
+	"X": {"name": "Bossraum", "area": 3, "h": 5.0, "dirt": {"dust": 34, "slime": 26, "wall": 8, "loot": 25, "wall_loot": 6}, "dust_look": ["glitzer", "kuchen", "staub"], "monsters": [["slime", 3], ["bat", 2]]},
 	"p": {"name": "Pfannenkammer", "area": 3, "h": 2.6, "secret": true},
+	"k": {"name": "Gruft-Versteck", "area": 3, "h": 2.6, "secret": true},
+	"u": {"name": "Geheime Abkürzung", "area": 3, "h": 3.0, "secret": true},
 }
 ## Fixed order, so the same seed always puts the same dirt in the same place (needed for saving).
-const ROOM_ORDER := ["B", "a", "V", "K", "b", "F", "T", "W", "c", "X"]
+const ROOM_ORDER := ["B", "a", "V", "g", "G", "Z", "K", "b", "F", "J", "T", "L", "W", "d", "R", "Y", "M", "c", "X"]
+## Corridors: no name on the big map.
+const CORRIDORS := ["a", "b", "c", "d", "g", "u"]
 const AREA_NAMES := {1: "Bereich 1: Eingang", 2: "Bereich 2: Kreuzung", 3: "Bereich 3: Bossraum"}
 const GATE_OPEN_AT := 0.8  # Lumina opens the next area once the current one is 80 % clean
 
@@ -200,18 +232,26 @@ const LOOT := [
 ## One find per secret room. The golden pan is the one legendary item of this dungeon.
 const COLLECTIBLES := {
 	"s": {"id": "status", "name": "Zettel: »Status Open!«", "line": "Ein Zettel, auf dem hundertmal »Status Open!« steht. Rüstella hat die ganze Zeit die Wand angeschrien, weil sie dachte, dann geht ein Menü auf.\n(Neu im Sammelalbum!)"},
+	"q": {"id": "truck", "name": "Visitenkarte von Truck-kun", "line": "»Truck-kun. Lieferungen in alle Welten. Nur Hinfahrt.« Auf der Rückseite: 5 Sterne von 9.999 Helden. Wie kommt die denn hinter die Pilze?\n(Neu im Sammelalbum!)"},
 	"t": {"id": "buch", "name": "Light Novel, Band 7", "line": "»Ich wurde als Besen wiedergeboren und kehre jetzt den Dungeon der Göttin«, Band 7! Ich warte seit Monaten auf Band 8...\n(Neu im Sammelalbum!)"},
+	"e": {"id": "npc", "name": "Tagebuch von Dorfbewohner B", "line": "»Tag 1: Ein Held hat mich nach dem Weg gefragt. Tag 2: Ein Held hat mich nach dem Weg gefragt. Tag 3: Ich habe mich hier eingeschlossen.« Der Arme. Ich verstehe ihn so gut.\n(Neu im Sammelalbum!)"},
+	"k": {"id": "speicher", "name": "Speicherpunkt-Kristall", "line": "Ein Speicherpunkt-Kristall! Laut Zählwerk hat hier jemand 4.096 Mal gespeichert. Vor jeder einzelnen Treppe. Ich tippe auf Haruto.\n(Neu im Sammelalbum!)"},
+	"u": {"id": "gildenkarte", "name": "Geheimkarte der Heldengilde", "line": "»Streng geheimer Geheimgang zum Boss! Nicht weitersagen!« Verschickt an alle 4.000 Gildenmitglieder. Na immerhin weißt du jetzt auch, wo die Abkürzung ist.\n(Neu im Sammelalbum!)"},
 	"p": {"id": "pfanne", "name": "Die Goldene Pfanne (legendär)", "line": "DIE GOLDENE PFANNE! Der legendäre Schatz dieses Dungeons, und die Helden sind einfach dran vorbeigerannt. Damit gewinnt man jede Kochshow in allen Welten.\n(Legendärer Fund im Sammelalbum!)"},
 }
 
+## "needs": another upgrade first ("helper": only once Ysabael has found the Helm-Schleim).
 const UPGRADES := [
-	{"id": "bag", "name": "Beutel Stufe 2", "desc": "10 statt 6 Einheiten", "cost": 25},
-	{"id": "nozzle", "name": "Sprühdüse fein", "desc": "Anti-Schleim-Spray 30 % schneller", "cost": 40},
-	{"id": "shoes", "name": "Putzschuhe", "desc": "20 % schneller laufen", "cost": 60},
-	{"id": "broomhead", "name": "Breiter Besenkopf", "desc": "Der Besen erwischt einen größeren Kreis", "cost": 80},
-	{"id": "bag3", "name": "Beutel Stufe 3", "desc": "14 Einheiten", "cost": 140, "needs": "bag"},
-	{"id": "portal", "name": "Abgabe-Portal Kreuzung", "desc": "Staub und Schleim direkt an der Kreuzung abgeben", "cost": 150},
-	{"id": "finder", "name": "Fleckensucher", "desc": "Zeigt übrige Flecken auf der Karte", "cost": 200},
+	{"id": "bag", "name": "Beutel Stufe 2", "desc": "10 statt 6 Einheiten", "cost": 30},
+	{"id": "nozzle", "name": "Sprühdüse fein", "desc": "Anti-Schleim-Spray 30 % schneller", "cost": 60},
+	{"id": "shoes", "name": "Putzschuhe", "desc": "20 % schneller laufen", "cost": 90},
+	{"id": "broomhead", "name": "Breiter Besenkopf", "desc": "Der Besen erwischt einen größeren Kreis", "cost": 120},
+	{"id": "bag3", "name": "Beutel Stufe 3", "desc": "14 Einheiten", "cost": 220, "needs": "bag"},
+	{"id": "portal", "name": "Abgabe-Portal Kreuzung", "desc": "Staub und Schleim direkt an der Kreuzung abgeben", "cost": 250},
+	{"id": "finder", "name": "Fleckensucher", "desc": "Zeigt übrige Flecken auf der Karte", "cost": 400},
+	{"id": "portal2", "name": "Abgabe-Portal Rüstkammer", "desc": "Staub, Schleim und Heldenkram in der Rüstkammer abgeben", "cost": 350},
+	{"id": "helm2", "name": "Helm-Schleim Stufe 2", "desc": "Putzt schneller, trägt 5 statt 3 Flecken", "cost": 400, "needs": "helper"},
+	{"id": "helm3", "name": "Helm-Schleim Stufe 3", "desc": "Noch schneller, trägt 8 Flecken, hüpft flotter", "cost": 700, "needs": "helm2"},
 ]
 
 const INTRO := "Ysabael, da bist du ja! Schau, noch ist alles blitzblank und die Monster sind zu Hause. Aber psst, gleich stürmt eine Heldin durch: Rüstella, die Scharlach-Ritterin. Keine Angst, Helden sehen uns nicht, für die sind wir nur Hintergrund-NPCs. Schau ruhig zu, wie sie den Dungeon verwüstet, oder lauf ihr hinterher.\n\nDanach räumst du auf. Hol dir am Putzregal (an der Wand hinter dir) Besen und Anti-Schleim-Spray: hinlaufen und E drücken. Dann zielst du mit dem Fadenkreuz auf einen Fleck und hältst die linke Maustaste. Ein Beutel fasst nur eine Sorte Dreck: Staub in die Schuttrutsche, Schleim ins Schleimfass.\n\nMein Siegel dort hinten leuchtet heller, je sauberer der Dungeon ist. Ist ein Bereich fast sauber, öffne ich die Tür zum nächsten. Und wenn du mich brauchst: Komm her und drück E, dann quatschen wir.\n\n(Klick ins Bild, um loszulegen. WASD laufen, Maus schauen, 1 / 2 / 3 oder Mausrad wechselt das Werkzeug, M für die große Karte, Esc gibt die Maus frei.)"
@@ -220,22 +260,35 @@ const INTRO := "Ysabael, da bist du ja! Schau, noch ist alles blitzblank und die
 const ROOM_LINES := {
 	"a": "Der Eingangsgang. {held} ist hier mit Anlauf durchgerannt. Siehst du die Schleimspritzer an den Wänden?",
 	"V": "Die Vorratskammer! Hier lagern die Monster ihre Snacks. {held} hat natürlich alle Kisten durchwühlt.",
+	"g": "Der Moosgang. Hier kommst du rundherum wieder zurück ins Basislager, praktisch zum Abgeben!",
+	"G": "Die Pilzgrotte! Die leuchtenden Pilze sind mein ganzer Stolz. Bitte nicht essen, die Nebenwirkung heißt »Isekai«.",
+	"Z": "Der Monster-Schlafsaal. Psst, die Nachtschicht schläft hier. Also, normalerweise. {held} hat alle geweckt.",
 	"K": "Die große Kreuzung. Links geht es zum Fallenraum, rechts zur Schatzkammer und geradeaus zum Wachraum.",
 	"b": "Ein Seitengang. Auch hier war {held} schon.",
-	"F": "Der Fallenraum. Alle Fallen ausgelöst, wie immer. Helden lesen nie die Warnschilder.",
+	"F": "Der Fallenraum. Alle Fallen ausgelöst, wie immer. Helden lesen nie die Warnschilder. Hinten geht's weiter zum Kerker.",
+	"J": "Der Kerker. Eigentlich für gefangene Helden gedacht, aber die brechen immer nach fünf Minuten aus. Plot-Rüstung.",
 	"T": "Die Schatzkammer! In die große Truhe kommt alles, was die Helden liegen lassen. Daraus mache ich neue Beute für die Truhen.",
+	"L": "Mein Alchemielabor! {held} hat alle Tränke ausprobiert. Auch die mit dem Totenkopf drauf. Natürlich.",
 	"W": "Der Wachraum. Sonst spielen die Skelett-Wachen hier Karten... Oh, am Waffenständer hängt die Greifzange! Damit sammelst du den Heldenkram ein.",
+	"d": "Ein dunkler Gang. Ich hätte hier mal mehr Fackeln aufhängen sollen...",
+	"R": "Die Rüstkammer. Lauter abgelegte Rüstungen... Rüstella wechselt sie schneller, als ich sie wegräumen kann.",
+	"Y": "Die Krypta. Hier machen die Skelette Mittagspause. Keine Sorge, die beißen nicht. Meistens.",
+	"M": "Der Spiegelsaal. Laut Heldengilde der beste Selfie-Spot im ganzen Dungeon. Siehst du die ganzen Selfie-Stäbe?",
 	"c": "Gleich kommt der Bossraum. Mach dich auf etwas gefasst.",
 	"X": "Der Bossraum... und da liegt König Wabbel. {held} hat ihn mit einem einzigen Schlag plattgemacht. Mach sein Zimmer sauber, dann kommt er wieder zu Kräften.",
 }
 const SECRET_LINES := {
 	"s": "Eine Geheimnische! Die Fußspuren der Helden führen genau hierher. Was haben die hier bloß gemacht?",
+	"q": "Ein Versteck hinter den Pilzen! Hier riecht es nach... Diesel?",
 	"t": "Die geheime Bibliothek! Hier verstecke ich meine Light Novels vor den Helden.",
+	"e": "Eine vergessene Zelle! Da wohnt ja jemand. Oder wohnte.",
+	"k": "Ein Versteck hinter der Krypta. Es leuchtet blau... Das kenne ich doch aus Videospielen!",
+	"u": "Eine Abkürzung zurück zum Wachraum! Wie praktisch, damit sind die Wege zum Abgeben viel kürzer.",
 	"p": "Hinter dem Bossraum? Da war ich ja seit Jahrhunderten nicht mehr...",
 }
 const GATE_LINES := {
 	1: "Mein Siegel leuchtet heller! Bereich 1 ist fast sauber, ich öffne dir die Tür zur Kreuzung.",
-	2: "Bereich 2 glänzt! Die Tür zum Wachraum ist offen. Dahinter wartet der Bossraum...",
+	2: "Bereich 2 glänzt! Die Tür zum Wachraum ist offen. Der Weg zum Bossraum ist lang und verwinkelt, aber das schaffst du!",
 }
 const DELIVER_LINES := {
 	"dust": [
@@ -267,5 +320,22 @@ const GOSSIP := [
 	"Ich habe 400 Jahre lang allein geputzt, bevor du kamst. Glaub mir, du bist das Beste, was diesem Dungeon passiert ist.",
 	"Wenn ein Held \"Status Open\" ruft, öffne ich manchmal heimlich ein Fenster. Ein echtes. Mit frischer Luft.",
 	"Hinter manchen Wänden klingt es hohl. Die Helden finden das nie. Die rennen immer nur geradeaus.",
+	"Im Bossraum soll es seit Ewigkeiten rascheln. König Wabbel sagt, das ist nicht er. Er ist da sehr empfindlich.",
+	"Der Moosgang führt vom Basislager rundherum zur Vorratskammer. Den hat ein Held mal \"aus Versehen\" freigesprengt.",
+	"Die Skelette in der Krypta haben eine Gewerkschaft gegründet. Sie fordern Kaffee. Skelette. Kaffee. Wo soll der denn hin?",
 	"Hast du schon mal einen Helden gesehen, der hinter sich aufräumt? Ich auch nicht. Und ich bin unsterblich.",
 ]
+
+## An old save from before the dungeon got bigger.
+const REBUILT := "Ysabael, da bist du ja! Während du weg warst, habe ich angebaut: eine Pilzgrotte, einen Monster-Schlafsaal, einen Kerker, mein Alchemielabor, eine Rüstkammer, eine Krypta und einen Spiegelsaal. Und neue Geheimnisse, hihi~\n\nDein Mana, deine Werkzeuge, Verbesserungen und das Sammelalbum hast du natürlich noch. Nur der Dreck ist neu verteilt. Leider.\n\n(Klick ins Bild, um weiterzuputzen. M zeigt die große Karte.)"
+
+## The Helm-Schleim: a tiny slime living in a helmet Rüstella threw away. The heroes never noticed him.
+const HELPER_SHY := [
+	"Der Helm wackelt... Da drin versteckt sich was! Aber es traut sich nicht raus, solange es hier so dreckig ist.",
+	"Aus dem Helm kommt ein leises »Blubb?«. Vielleicht kommt es raus, wenn der Bossraum blitzblank ist.",
+	"Zwei kleine Augen gucken aus dem Helm. Zack, wieder weg. Mach erst mal den Bossraum sauber.",
+]
+const HELPER_FOUND := "Helm-Schleim: »Blubb...? Du... du kannst mich sehen? Die Helden sind alle an mir vorbeigerannt. Rüstella hat ihren Helm auf mich geworfen, seitdem wohne ich da drin. Er ist nur 30 Sekunden getragen, also quasi neu!\n\nDarf ich dir helfen? Ich mache alles nach, was du machst!«\n\n(Der Helm-Schleim folgt dir jetzt. Er putzt Bodenflecken in deiner Nähe, und zwar mit dem Werkzeug, das du gerade in der Hand hast. Seinen kleinen Beutel bringt er selbst weg. Am Putzregal kannst du ihn verbessern.)"
+const HELPER_QUIPS := ["Blubb!", "Ich mach's wie du!", "Sauber!", "Hihi, das kitzelt!", "Ich bin ein Profi!", "Helm sitzt!", "Blubb blubb!"]
+const HELPER_HIDE := ["Ein Held! Schnell in den Helm!", "Psst! Ich bin nur ein Helm!", "*zitter*"]
+const HELPER_DELIVER := ["Beutel voll! Bin gleich zurück!", "Ich bring das weg!", "Abliefern, blubb!"]
