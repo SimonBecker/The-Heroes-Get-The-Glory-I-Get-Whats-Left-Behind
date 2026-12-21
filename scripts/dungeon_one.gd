@@ -3492,6 +3492,8 @@ func _build_talk_ui() -> void:
 	talk_panel.position = Vector2(330, 150)
 	talk_panel.custom_minimum_size = Vector2(620, 0)
 	talk_panel.visible = false
+	# long answers grow the panel, so keep it centered and every button on the screen
+	talk_panel.resized.connect(func(): talk_panel.position.y = clampf((720.0 - talk_panel.size.y) / 2.0, 12.0, 150.0))
 	ui.add_child(talk_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -3518,6 +3520,7 @@ func _build_talk_ui() -> void:
 	hero_banner.size = Vector2(800, 26)
 	hero_banner.visible = false
 	ui.add_child(hero_banner)
+	ui.move_child(hero_banner, 0)  # behind the talk panel
 
 	hero_book = HeroBook.new()
 	hero_book.closed.connect(_hero_book_closed)
