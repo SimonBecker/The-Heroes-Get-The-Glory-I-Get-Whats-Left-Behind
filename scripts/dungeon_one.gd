@@ -3232,33 +3232,33 @@ func _build_hero_model(id: String) -> Dictionary:
 	var bottom := Color(0.2, 0.28, 0.65)
 	var blade := Color(0.85, 0.87, 0.92)
 	var blade_flag := "metal"
-	if id == "takeshi":
+	if id == "haruto":
 		hair = Color(0.08, 0.07, 0.1)
 		top = Color(0.12, 0.11, 0.15)
 		bottom = Color(0.18, 0.17, 0.22)
 		blade = Color(0.45, 0.85, 1.0)
 		blade_flag = "glow"
-	elif id == "haruto":
+	elif id == "nudoruto":
 		hair = Color(1.0, 0.85, 0.25)
 		top = Color(1.0, 0.5, 0.12)
 		bottom = Color(1.0, 0.5, 0.12)
-	elif id == "kasuke":
+	elif id == "sasuro":
 		hair = Color(0.1, 0.1, 0.18)
 		top = Color(0.3, 0.22, 0.42)
 		bottom = Color(0.15, 0.13, 0.22)
 		blade = Color(0.7, 0.6, 1.0)
 		blade_flag = "glow"
-	elif id == "ichiko":
+	elif id == "erdbeero":
 		hair = Color(1.0, 0.55, 0.15)
 		top = Color(0.1, 0.09, 0.1)
 		bottom = Color(0.1, 0.09, 0.1)
 		blade = Color(0.15, 0.14, 0.16)
-	elif id == "inusasha":
+	elif id == "inuboro":
 		hair = Color(0.95, 0.95, 0.97)
 		top = Color(0.8, 0.15, 0.15)
 		bottom = Color(0.8, 0.15, 0.15)
 		blade = Color(0.95, 0.93, 0.88)
-	var long_hair := id == "ruestella" or id == "inusasha"
+	var long_hair := id == "ruestella" or id == "inuboro"
 	# legs (pivot at the hip)
 	for sx in [-0.11, 0.11]:
 		var leg := Node3D.new()
@@ -3291,12 +3291,12 @@ func _build_hero_model(id: String) -> Dictionary:
 		if sx > 0:
 			_part(arm_n, m_box, Color(0.5, 0.35, 0.2), Vector3(0, -0.62, 0.08), Vector3(0.05, 0.05, 0.2))
 			_part(arm_n, m_box, Color(0.95, 0.8, 0.35), Vector3(0, -0.62, 0.17), Vector3(0.2, 0.04, 0.04), Vector3.ZERO, "metal")
-			if id == "ichiko":  # a cleaver that is far too big
+			if id == "erdbeero":  # a cleaver that is far too big
 				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.85), Vector3(0.04, 0.26, 1.35), Vector3.ZERO, "metal")
 				_part(arm_n, m_box, Color(0.85, 0.85, 0.9), Vector3(0, -0.5, 0.85), Vector3(0.042, 0.03, 1.35), Vector3.ZERO, "metal")
-			elif id == "inusasha":  # a big tooth of a sword
+			elif id == "inuboro":  # a big tooth of a sword
 				_part(arm_n, m_cone, blade, Vector3(0, -0.62, 0.7), Vector3(0.22, 1.0, 0.06), Vector3(PI / 2, 0, 0))
-			elif id == "haruto":  # just a little throwing knife
+			elif id == "nudoruto":  # just a little throwing knife
 				_part(arm_n, m_cone, Color(0.4, 0.4, 0.45), Vector3(0, -0.62, 0.3), Vector3(0.06, 0.25, 0.03), Vector3(PI / 2, 0, 0), "metal")
 			else:
 				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.62), Vector3(0.025, 0.07, 0.85), Vector3.ZERO, blade_flag)
@@ -3316,17 +3316,17 @@ func _build_hero_model(id: String) -> Dictionary:
 		for i in 6:
 			var a := i * TAU / 6.0
 			_part(body, m_cone, hair, Vector3(cos(a) * 0.1, 1.82, sin(a) * 0.1 - 0.02), Vector3(0.1, 0.2, 0.1), Vector3(sin(a) * 0.8, 0, -cos(a) * 0.8))
-	if id == "inusasha":  # dog ears on top
+	if id == "inuboro":  # dog ears on top
 		for sx in [-0.09, 0.09]:
 			_part(body, m_cone, hair, Vector3(sx, 1.9, -0.02), Vector3(0.09, 0.14, 0.06))
 			_part(body, m_cone, Color(1.0, 0.75, 0.75), Vector3(sx, 1.89, 0.005), Vector3(0.05, 0.09, 0.02))
-	elif id == "haruto":  # long red scarf
+	elif id == "nudoruto":  # long red scarf
 		_part(body, m_torus, Color(0.85, 0.15, 0.2), Vector3(0, 1.48, 0), Vector3(0.18, 0.4, 0.16))
 		_part(body, m_box, Color(0.85, 0.15, 0.2), Vector3(0.05, 1.2, -0.18), Vector3(0.1, 0.5, 0.03), Vector3(0.3, 0, 0.1))
-	elif id == "kasuke":  # tied cloth belt
+	elif id == "sasuro":  # tied cloth belt
 		_part(body, m_torus, Color(0.55, 0.45, 0.8), Vector3(0, 0.92, 0), Vector3(0.24, 0.4, 0.15))
-	if id == "takeshi":
-		# Takeshi's status window: pops up when he shouts "Status!"
+	if id == "haruto":
+		# Haruto's status window: pops up when he shouts "Status!"
 		var win := Node3D.new()
 		win.position = Vector3(0.75, 1.75, 0.2)
 		win.visible = false
@@ -3543,7 +3543,7 @@ func _hero_quip_effect(q: String) -> void:
 	elif q.begins_with("Status") and hero["extra"] != null:
 		hero["extra"].visible = true
 	elif q == "Ich bin viele!":
-		# Haruto copies himself for a moment.
+		# Nudoruto copies himself for a moment.
 		for side in [-1.0, 1.0]:
 			var c: Dictionary = _build_hero_model(hero["data"]["id"])
 			var cn: Node3D = c["node"]
