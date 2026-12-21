@@ -11,6 +11,9 @@ extends Node3D
 
 const D := preload("res://scripts/dungeon_data.gd")
 const StoneShader := preload("res://scripts/stone.gdshader")
+const GlowShader := preload("res://scripts/glow_sprite.gdshader")
+const VignetteShader := preload("res://scripts/vignette.gdshader")
+const LuminaModel := preload("res://scripts/lumina_model.gd")
 const SAVE_PATH := "user://dungeon_1.json"
 const OLD_PROTOTYPE := "res://main_3d.tscn"
 
@@ -197,6 +200,7 @@ var bigmap_open := false
 
 var _mats := {}
 var m_sphere: SphereMesh
+var m_quad := QuadMesh.new()
 var m_box: BoxMesh
 var m_cyl: CylinderMesh
 var m_cone: CylinderMesh
@@ -526,7 +530,7 @@ func _finish_stain(s: Dictionary) -> void:
 		_float_text(p + Vector3(0, 0.35, 0), s["item"]["name"], Color(1.0, 0.88, 0.5))
 	elif not s.get("smeared", false):
 		bag_shine += 1
-		_float_text(p + Vector3(0, 0.25, 0), "Glanz!", Color(1.0, 0.95, 0.6))
+		_float_text(p + Vector3(0, 0.25, 0), "Perfekt!", Color(1.0, 0.95, 0.6))
 		for i in 10:
 			_spark(p + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(0, 0.3), rng.randf_range(-0.3, 0.3)), Color(1.0, 0.95, 0.6))
 	else:
@@ -675,7 +679,7 @@ func _deliver(id: String) -> void:
 	tw.tween_property(node, "scale", Vector3.ONE, 0.15)
 	var detail := "%d × %s" % [bag_count, DIRT[bag_kind]["name"]]
 	if bag_shine > 0:
-		detail += ", %d × Glanz" % bag_shine
+		detail += ", %d × perfekt" % bag_shine
 	if full:
 		detail += ", voller Beutel"
 	var lines: Array = D.DELIVER_LINES[bag_kind]
@@ -1431,7 +1435,7 @@ func _update_ui(delta: float) -> void:
 	bag_bar.max_value = bag_cap()
 	bag_bar.value = bag_count
 	bag_fill.bg_color = DIRT[bag_kind]["color"] if bag_kind != "" else Color(0.6, 0.6, 0.6)
-	bag_shine_label.text = "Glanz-Bonus: %d" % bag_shine if bag_shine > 0 else ""
+	bag_shine_label.text = "Perfekt-Bonus: +%d Mana (nicht verschmiert)" % (bag_shine * SHINE_BONUS) if bag_shine > 0 else ""
 	for id in tool_slots:
 		var slot: PanelContainer = tool_slots[id]
 		slot.visible = id != "tongs" or tools_owned.has("tongs")
@@ -1520,6 +1524,17 @@ func _outlined(l: Label, size: int, color: Color) -> void:
 
 
 func _build_ui() -> void:
+	# vignette under the HUD
+	var vl := CanvasLayer.new()
+	vl.layer = 0
+	add_child(vl)
+	var vig := ColorRect.new()
+	vig.size = Vector2(1280, 720)
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vm := ShaderMaterial.new()
+	vm.shader = VignetteShader
+	vig.material = vm
+	vl.add_child(vig)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	ui = Control.new()
@@ -2047,8 +2062,8 @@ func _make_meshes() -> void:
 	m_sphere = SphereMesh.new()
 	m_sphere.radius = 0.5
 	m_sphere.height = 1.0
-	m_sphere.radial_segments = 16
-	m_sphere.rings = 8
+	m_sphere.radial_segments = 24
+	m_sphere.rings = 12
 	m_box = BoxMesh.new()
 	m_cyl = CylinderMesh.new()
 	m_cyl.top_radius = 0.5
@@ -2122,6 +2137,25 @@ func _collider(center: Vector3, size: Vector3, use := "", layer := 1, parent: No
 	return body
 
 
+## Soft additive glow quad that turns towards the camera. mode 0 = round glow, 1 = flame, 2 = magic circle.
+func _sprite(parent: Node3D, c: Color, core: Color, mode: int, pos: Vector3, size: Vector2, strength := 1.0, seed := 0.0) -> MeshInstance3D:
+	var m := ShaderMaterial.new()
+	m.shader = GlowShader
+	m.set_shader_parameter("color", c)
+	m.set_shader_parameter("core", core)
+	m.set_shader_parameter("mode", mode)
+	m.set_shader_parameter("strength", strength)
+	m.set_shader_parameter("seed", seed)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m_quad
+	mi.material_override = m
+	mi.position = pos
+	mi.scale = Vector3(size.x, size.y, 1)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
 func _stone(a: Color, b: Color, tile: Vector2, offset_rows: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = StoneShader
@@ -2183,14 +2217,22 @@ func _build_environment() -> void:
 	env.background_color = Color(0.141, 0.118, 0.188)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.6, 0.55, 0.75)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.58
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.15
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.5
-	env.glow_bloom = 0.04
+	env.glow_intensity = 0.7
+	env.glow_strength = 1.1
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.16, 0.13, 0.22)
-	env.fog_density = 0.025
+	env.fog_light_color = Color(0.17, 0.13, 0.24)
+	env.fog_density = 0.028
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.06
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -2736,10 +2778,13 @@ func _add_torch(p: Vector3, inward: Vector3, reach: float) -> void:
 	holder.position = p
 	add_child(holder)
 	_part(holder, m_cyl, Color(0.35, 0.22, 0.12), Vector3(0, -0.15, 0), Vector3(0.1, 0.4, 0.1))
+	_part(holder, m_cyl, Color(0.55, 0.42, 0.25), Vector3(0, 0.04, 0), Vector3(0.16, 0.06, 0.16), Vector3.ZERO, "metal")
+	_part(holder, m_sphere, Color(0.25, 0.12, 0.06), Vector3(0, 0.07, 0), Vector3(0.12, 0.06, 0.12))
 	var flame := Node3D.new()
+	flame.position = Vector3(0, 0.08, 0)
 	holder.add_child(flame)
-	_part(flame, m_sphere, Color(1.0, 0.55, 0.15), Vector3(0, 0.12, 0), Vector3(0.22, 0.32, 0.22), Vector3.ZERO, "glow")
-	_part(flame, m_sphere, Color(1.0, 0.92, 0.55), Vector3(0, 0.1, 0), Vector3(0.12, 0.18, 0.12), Vector3.ZERO, "glow")
+	_sprite(flame, Color(1.0, 0.45, 0.12), Color(1.0, 0.9, 0.55), 1, Vector3(0, 0.15, 0), Vector2(0.34, 0.42), 1.3, p.x * 3.1 + p.z)
+	_sprite(holder, Color(1.0, 0.5, 0.2), Color(1.0, 0.7, 0.4), 0, Vector3(0, 0.25, 0) + inward * 0.05, Vector2(1.3, 1.3), 0.28)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.62, 0.3)
 	light.omni_range = reach
@@ -2862,6 +2907,39 @@ func _build_effects() -> void:
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.custom_aabb = AABB(Vector3(-35, -5, -60), Vector3(75, 20, 75))
 	add_child(mmi)
+	# Glittering dust motes floating in the torch light around Ysabael
+	var dust := CPUParticles3D.new()
+	dust.amount = 90
+	dust.lifetime = 7.0
+	dust.preprocess = 7.0
+	dust.local_coords = false
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(7, 1.4, 7)
+	dust.position = Vector3(0, 1.6, 0)
+	dust.direction = Vector3(0, 1, 0)
+	dust.spread = 180.0
+	dust.gravity = Vector3(0, 0.015, 0)
+	dust.initial_velocity_min = 0.02
+	dust.initial_velocity_max = 0.12
+	dust.scale_amount_min = 0.5
+	dust.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0))
+	curve.add_point(Vector2(0.2, 1))
+	curve.add_point(Vector2(0.8, 1))
+	curve.add_point(Vector2(1, 0))
+	dust.scale_amount_curve = curve
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.035, 0.035)
+	dust.mesh = dq
+	var dm := ShaderMaterial.new()
+	dm.shader = GlowShader
+	dm.set_shader_parameter("color", Color(1.0, 0.8, 0.55))
+	dm.set_shader_parameter("core", Color(1.0, 0.95, 0.8))
+	dm.set_shader_parameter("strength", 0.9)
+	dust.material_override = dm
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	player.add_child(dust)
 	for i in 16:
 		var l := Label3D.new()
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2888,49 +2966,17 @@ func _build_lumina() -> void:
 	lumina.position = LUMINA_HOME
 	lumina.rotation.y = PI
 	add_child(lumina)
-	lumina_body = Node3D.new()
+	lumina_body = LuminaModel.new()
 	lumina.add_child(lumina_body)
-	var b := lumina_body
-	var dress := Color(0.98, 0.96, 0.9)
-	var gold := Color(1.0, 0.82, 0.38)
-	var hair := Color(0.9, 0.86, 1.0)
-	var skin := Color(1.0, 0.88, 0.8)
-	# long dress with a glowing golden hem
-	_part(b, m_cone, dress, Vector3(0, 0.72, 0), Vector3(0.95, 1.45, 0.85))
-	_part(b, m_torus, gold, Vector3(0, 0.08, 0), Vector3(0.46, 0.5, 0.42), Vector3.ZERO, "glow", false)
-	_part(b, m_cyl, dress, Vector3(0, 1.36, 0), Vector3(0.36, 0.42, 0.26))
-	_part(b, m_torus, gold, Vector3(0, 1.17, 0), Vector3(0.2, 0.4, 0.15), Vector3.ZERO, "metal")
-	_part(b, m_sphere, Color(0.75, 0.85, 1.0), Vector3(0, 1.45, 0.13), Vector3(0.08, 0.08, 0.05), Vector3.ZERO, "glow", false)
-	# wide sleeves, hands folded in front
-	for sx in [-1.0, 1.0]:
-		_part(b, m_cyl, dress, Vector3(sx * 0.2, 1.3, 0.1), Vector3(0.13, 0.42, 0.13), Vector3(-0.9, 0, sx * 0.35))
-		_part(b, m_cone, dress, Vector3(sx * 0.12, 1.14, 0.26), Vector3(0.2, 0.18, 0.2), Vector3(-1.2, 0, 0))
-	_part(b, m_sphere, skin, Vector3(0, 1.14, 0.32), Vector3(0.13, 0.09, 0.1))
-	# head, long silver-lilac hair, golden eyes, tiara
-	_part(b, m_cyl, skin, Vector3(0, 1.6, 0), Vector3(0.09, 0.1, 0.09))
-	_part(b, m_sphere, skin, Vector3(0, 1.76, 0.01), Vector3(0.3, 0.32, 0.29))
-	_part(b, m_sphere, hair, Vector3(0, 1.82, -0.03), Vector3(0.34, 0.32, 0.33))
-	_part(b, m_sphere, hair, Vector3(0, 1.42, -0.12), Vector3(0.42, 0.95, 0.2))
-	for sx in [-1.0, 1.0]:
-		_part(b, m_sphere, hair, Vector3(sx * 0.15, 1.58, 0.06), Vector3(0.09, 0.45, 0.09))
-		_part(b, m_sphere, Color(0.25, 0.18, 0.1), Vector3(sx * 0.065, 1.76, 0.14), Vector3(0.055, 0.07, 0.03), Vector3.ZERO, "", false)
-		_part(b, m_sphere, Color(1.0, 0.75, 0.3), Vector3(sx * 0.065, 1.755, 0.15), Vector3(0.035, 0.045, 0.02), Vector3.ZERO, "glow", false)
-		_part(b, m_sphere, Color(1.0, 0.6, 0.65, 0.6), Vector3(sx * 0.1, 1.71, 0.13), Vector3(0.05, 0.025, 0.02), Vector3.ZERO, "", false)
-	_part(b, m_box, Color(0.85, 0.4, 0.45), Vector3(0, 1.68, 0.145), Vector3(0.05, 0.012, 0.01), Vector3.ZERO, "", false)
-	_part(b, m_cyl, gold, Vector3(0, 1.93, 0.04), Vector3(0.3, 0.03, 0.28), Vector3(0.25, 0, 0), "metal")
-	_part(b, m_sphere, Color(0.75, 0.9, 1.0), Vector3(0, 1.95, 0.16), Vector3(0.05, 0.07, 0.03), Vector3.ZERO, "glow", false)
-	# halo behind her head
-	var halo := _part(b, m_torus, Color(1.0, 0.9, 0.55), Vector3(0, 1.82, -0.24), Vector3(0.42, 0.42, 0.42), Vector3(PI / 2, 0, 0), "glow", false)
-	halo.name = "Halo"
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.92, 0.75)
-	light.light_energy = 0.9
+	light.light_energy = 0.7
 	light.omni_range = 3.5
-	light.position = Vector3(0, 1.8, 0.6)
+	light.position = Vector3(0, 0.5, 0.9)
 	lumina.add_child(light)
 	lumina_name = Label3D.new()
 	lumina_name.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lumina_name.position = Vector3(0, 2.45, 0)
+	lumina_name.position = Vector3(0, 2.6, 0)
 	lumina_name.font_size = 36
 	lumina_name.outline_size = 10
 	lumina_name.pixel_size = 0.004
@@ -2944,9 +2990,6 @@ func _build_lumina() -> void:
 
 
 func _update_lumina(delta: float) -> void:
-	lumina_body.position.y = 0.12 + sin(t * 1.7) * 0.06
-	var halo: Node3D = lumina_body.get_node("Halo")
-	halo.rotation.z += delta * 0.6
 	var to := player.position - lumina.position
 	to.y = 0
 	if to.length() < 9.0:

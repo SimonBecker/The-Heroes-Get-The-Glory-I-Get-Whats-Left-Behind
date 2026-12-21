@@ -35,10 +35,20 @@ void fragment() {
 	vec2 f = fract(uv);
 	vec3 c = mix(color_a, color_b, hash(cell));
 	c *= 0.93 + 0.07 * hash(floor(uv * 9.0) + cell * 3.1);
-	// thin highlight on the top edge of each tile
-	c += vec3(0.04) * smoothstep(0.9, 1.0, f.y);
+	// slightly rounded tiles: light top edge, darker bottom edge
+	c += vec3(0.05) * smoothstep(0.88, 1.0, f.y);
+	c *= 0.9 + 0.1 * smoothstep(0.0, 0.14, f.y);
+	// now and then a mossy or worn tile
+	float h2 = hash(cell + vec2(17.0, 5.0));
+	c = mix(c, c * vec3(0.82, 0.95, 0.8), step(0.93, h2) * 0.8);
+	c = mix(c, c * 1.12, step(h2, 0.05));
 	vec2 edge2 = min(f, 1.0 - f) * tile_size;
 	float edge = min(edge2.x, edge2.y);
-	ALBEDO = mix(grout, c, smoothstep(0.01, 0.025, edge));
+	vec3 albedo = mix(grout, c, smoothstep(0.01, 0.025, edge));
+	// fake ambient occlusion: walls get darker towards the floor
+	if (n.y < 0.5) {
+		albedo *= mix(0.55, 1.0, smoothstep(0.0, 1.1, wpos.y));
+	}
+	ALBEDO = albedo;
 	ROUGHNESS = 0.9;
 }
