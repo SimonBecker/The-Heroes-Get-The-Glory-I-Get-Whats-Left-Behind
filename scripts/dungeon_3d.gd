@@ -286,7 +286,9 @@ func _animate_player(delta: float) -> void:
 	sweep = lerpf(sweep, 1.0 if busy else 0.0, minf(1.0, delta * 8.0))
 	var sway := sin(walk_phase) * 0.03
 	broom_pivot.position = Vector3(0.28 + sin(t * 12.0) * 0.06 * sweep + sway, -0.22 + absf(sway), -0.6)
-	broom_pivot.rotation = Vector3(1.15 - 0.1 * sweep, 0.0, -0.25 + sin(t * 12.0) * 0.3 * sweep)
+	# When looking down the broom tilts up in view, so it stays on top of the floor instead of in it.
+	var tilt := clampf(1.15 - (pitch + 0.35), 1.15, 1.5)
+	broom_pivot.rotation = Vector3(tilt - 0.1 * sweep, 0.0, -0.25 + sin(t * 12.0) * 0.3 * sweep)
 
 
 func _clean_at(pos: Vector2, radius: float, amount: float) -> void:
