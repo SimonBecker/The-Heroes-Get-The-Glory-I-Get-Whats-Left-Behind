@@ -6,7 +6,7 @@ extends RefCounted
 ##   " "  solid rock (gets a wall where it touches a room)
 ##   "o"  pillar
 ##   "S"  secret wall: looks like a wall, the hero's footprints lead to it, E opens it
-##   "1", "2"  Lumina's sealed door into area 2 / area 3
+##   "2" to "9", "A", "C"  Lumina's sealed doors, see SEAL_CHARS: which section lies behind the door
 
 const MAP := [
 	"",
@@ -21,10 +21,10 @@ const MAP := [
 	"                       MMMMMMMMMMM               ccc",
 	"                           ddd                   ccc",
 	"      YYYYYYYYYYY          ddd                   ccc",
-	"      YYYYYYYYYYY          ddd                   ccc",
+	"      YYYYYYYYYYY          AAA                   ccc",
 	"      YYYYYYYYYYY     RRRRRRRRRRRRR              ccc",
 	" kkkk YYYoYYYoYYY     RRRRRRRRRRRRR              ccc",
-	" kkkk YYYYYYYYYYYdddddRRRRRRRRRRRRR              ccc",
+	" kkkk YYYYYYYYYYYdddddRRRRRRRRRRRRR              CCC",
 	" kkkkSYYYYYYYYYYYdddddRRRoRRRRRoRRR   XXXXXXXXXXXXXXXXXX",
 	" kkkk YYYYYYYYYYYdddddRRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
 	" kkkk YYYoYYYoYYY     RRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
@@ -32,7 +32,7 @@ const MAP := [
 	"      YYYYYYYYYYY     RRRRRRRRRRRRR   XXXXXXXXXXXXXXXXXX",
 	"      YYYYYYYYYYY          ddd        XXXXXXXXXXXXXXXXXX pppp",
 	"                           ddd        XXXXXXXXXXXXXXXXXX pppp",
-	"                           ddd        XXXXXXXXXXXXXXXXXXSpppp",
+	"                           999        XXXXXXXXXXXXXXXXXXSpppp",
 	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX pppp",
 	"                        WWWWWWWWW     XXXXXXXXXXXXXXXXXX pppp",
 	"         JJJJJJJJJ      WWWWWWWWWuuuu XXXXXXXXXXXXXXXXXX",
@@ -40,23 +40,23 @@ const MAP := [
 	"    eeee JJJJJJJJJbbbbb WWWWWWWWWuuuu XXXoXXXXXXXXXXoXXX",
 	"    eeeeSJJJJJJJJJbbbbb WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
 	"    eeee JJJJJJJJJbbbbb WWWWWWWWW     XXXXXXXXXXXXXXXXXX",
-	"    eeee JJJJJJJJJ  bbb    222        XXXXXXXXXXXXXXXXXX",
+	"    eeee JJJJJJJJJ  bbb    888        XXXXXXXXXXXXXXXXXX",
 	"         JJJJJJJJJ  bbb    bbb",
-	"         JJJJJJJJJ  bbbbbb bbb",
-	"            bbb     bbbbbb bbb",
-	"            bbb     bbbbbb bbb",
+	"         JJJJJJJJJ  bbb6bb bbb",
+	"            bbb     bbb6bb bbb",
+	"            bbb     bbb6bb bbb",
 	"            bbb        KKKKKKKKKKK",
 	"         FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
 	"         FFFFFFFFF     KKoKKKKKoKK     TTTTTTTT",
 	"   ttttt FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
-	"   ttttt FFFFFFFFFbbbbbKKKKKKKKKKKbbbbbTTTTTTTT",
-	"   tttttSFFFFFFFFFbbbbbKKKKKKKKKKKbbbbbTTTTTTTT",
-	"   ttttt FFFFFFFFFbbbbbKKKKKKKKKKKbbbbbTTTTTTTT",
+	"   ttttt FFFFFFFFFbbbb6KKKKKKKKKKK7bbbbTTTTTTTT",
+	"   tttttSFFFFFFFFFbbbb6KKKKKKKKKKK7bbbbTTTTTTTT",
+	"   ttttt FFFFFFFFFbbbb6KKKKKKKKKKK7bbbbTTTTTTTT",
 	"   ttttt FFFFFFFFF     KKKKKKKKKKK     TTTTTTTT",
 	"         FFFFFFFFF     KKoKKKKKoKK       bbb",
 	"         FFFFFFFFF     KKKKKKKKKKK       bbb",
 	"                       KKKKKKKKKKK       bbb",
-	"                           111         LLLLLLLLL",
+	"                           555         LLLLLLLLL",
 	"            VVVVVVVV       aaa         LLLLLLLLL",
 	"            VVVVVVVV       aaa sss     LLLLLLLLL",
 	"            VVVVVVVV       aaaSsss     LLLLLLLLL",
@@ -65,16 +65,16 @@ const MAP := [
 	"            VVVVVVVVaaaaaaaaaa         LLLLLLLLL",
 	"            VVVVVVVV       aaa         LLLLLLLLL",
 	"            VVVVVVVV       aaa",
-	"            ggg            aaa",
-	"            ggg            aaa",
+	"            444            aaa",
+	"            ggg            444",
 	"            ggg      BBBBBBBBBBBBBB",
 	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
 	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
 	"qqq GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
-	"qqq GGGoGGGGGGGggggggBBBBoBBBBoBBBB    ZZZZZZZZZ",
-	"qqqSGGGGGGGGGGGggggggBBBBBBBBBBBBBBggggZZZZZZZZZ",
-	"qqq GGGGGGGGGGGggggggBBBBBBBBBBBBBBggggZZZZZZZZZ",
-	"qqq GGGGGGGoGGG      BBBBBBBBBBBBBBggggZZZZZZZZZ",
+	"qqq GGGoGGGGGGGggggg3BBBBoBBBBoBBBB    ZZZZZZZZZ",
+	"qqqSGGGGGGGGGGGggggg3BBBBBBBBBBBBBB2gggZZZZZZZZZ",
+	"qqq GGGGGGGGGGGggggg3BBBBBBBBBBBBBB2gggZZZZZZZZZ",
+	"qqq GGGGGGGoGGG      BBBBBBBBBBBBBB2gggZZZZZZZZZ",
 	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
 	"    GGGGGGGGGGG      BBBBBBBBBBBBBB    ZZZZZZZZZ",
 	"    GGGGGGGGGGG      BBBBBBBBBBBBBB",
@@ -88,7 +88,7 @@ const ORIGIN := Vector2(28, 64)  # map cell (28, 64) is the world origin (middle
 ## dust_look: how the dust looks in this room (all of it is swept with the broom)
 ## monsters: who moves back in once the room is spotless
 const ROOMS := {
-	# Bereich 1: Eingang. A loop (Basislager - Eingangsgang - Vorratskammer - Pilzgrotte - Basislager) and a dead end.
+	# Entrance. A loop (Basislager - Eingangsgang - Vorratskammer - Pilzgrotte - Basislager) and a dead end.
 	"B": {"name": "Basislager", "area": 1, "h": 3.2, "dirt": {"dust": 21, "slime": 15, "wall": 5}, "dust_look": ["staub", "kuchen"], "monsters": [["slime", 2]]},
 	"a": {"name": "Eingangsgang", "area": 1, "h": 3.0, "dirt": {"dust": 7, "slime": 5, "wall": 4}, "dust_look": ["staub"], "monsters": [["bat", 1]]},
 	"V": {"name": "Vorratskammer", "area": 1, "h": 3.0, "dirt": {"dust": 14, "slime": 8, "wall": 4, "loot": 3}, "dust_look": ["kuchen", "staub"], "monsters": [["slime", 1], ["golem", 1]]},
@@ -97,7 +97,7 @@ const ROOMS := {
 	"Z": {"name": "Monster-Schlafsaal", "area": 1, "h": 2.8, "dirt": {"dust": 14, "slime": 8, "wall": 4, "loot": 3}, "dust_look": ["kuchen", "staub"], "monsters": [["golem", 1], ["slime", 1]]},
 	"s": {"name": "Geheimnische", "area": 1, "h": 2.6, "secret": true},
 	"q": {"name": "Pilz-Versteck", "area": 1, "h": 2.6, "secret": true},
-	# Bereich 2: Kreuzung. A loop (Kreuzung - Fallenraum - Kerker - Kreuzung) and the treasury with the lab below it.
+	# Crossing. A loop (Kreuzung - Fallenraum - Kerker - Kreuzung) and the treasury with the lab below it.
 	"K": {"name": "Kreuzung", "area": 2, "h": 3.6, "dirt": {"dust": 18, "slime": 13, "wall": 5, "loot": 3}, "dust_look": ["glitzer", "staub"], "monsters": [["golem", 1], ["slime", 2], ["bat", 1]]},
 	"b": {"name": "Seitengang", "area": 2, "h": 3.0, "dirt": {"dust": 13, "slime": 9, "wall": 5}, "dust_look": ["staub", "glitzer"], "monsters": []},
 	"F": {"name": "Fallenraum", "area": 2, "h": 3.2, "dirt": {"dust": 15, "slime": 10, "wall": 4, "loot": 3}, "dust_look": ["staub"], "monsters": [["golem", 2]]},
@@ -106,7 +106,7 @@ const ROOMS := {
 	"L": {"name": "Alchemielabor", "area": 2, "h": 3.2, "dirt": {"dust": 13, "slime": 15, "wall": 6, "loot": 4}, "dust_look": ["glitzer", "staub"], "monsters": [["slime", 2], ["golem", 1]]},
 	"t": {"name": "Geheime Bibliothek", "area": 2, "h": 2.6, "secret": true},
 	"e": {"name": "Vergessene Zelle", "area": 2, "h": 2.6, "secret": true},
-	# Bereich 3: Bossraum. A long way round to the boss, a side crypt, and a secret shortcut back.
+	# The way to the boss. A long way round to the boss, a side crypt, and a secret shortcut back.
 	"W": {"name": "Wachraum", "area": 3, "h": 3.2, "dirt": {"dust": 13, "slime": 8, "wall": 4, "loot": 4}, "dust_look": ["staub", "kuchen"], "monsters": [["golem", 1], ["bat", 2]]},
 	"d": {"name": "Dunkler Gang", "area": 3, "h": 3.0, "dirt": {"dust": 6, "slime": 4, "wall": 4}, "dust_look": ["staub"], "monsters": []},
 	"R": {"name": "Rüstkammer", "area": 3, "h": 3.4, "dirt": {"dust": 17, "slime": 10, "wall": 4, "loot": 11, "wall_loot": 4}, "dust_look": ["glitzer", "staub"], "monsters": [["golem", 2], ["mimic", 1]]},
@@ -122,8 +122,37 @@ const ROOMS := {
 const ROOM_ORDER := ["B", "a", "V", "g", "G", "Z", "K", "b", "F", "J", "T", "L", "W", "d", "R", "Y", "M", "c", "X"]
 ## Corridors: no name on the big map.
 const CORRIDORS := ["a", "b", "c", "d", "g", "u"]
-const AREA_NAMES := {1: "Bereich 1: Eingang", 2: "Bereich 2: Kreuzung", 3: "Bereich 3: Bossraum"}
-const GATE_OPEN_AT := 0.8  # Lumina opens the next area once the current one is 80 % clean
+
+## The dungeon is split into small sections by Lumina's sealed doors. A section is everything you can reach from its
+## rooms without passing a sealed door or a secret wall, so the corridors belong to it as well.
+## (The "area" of a room above only decides how its walls and floor look.)
+const SECTIONS := {
+	1: {"name": "Basislager", "rooms": ["B"]},
+	2: {"name": "Monster-Schlafsaal", "rooms": ["Z"]},
+	3: {"name": "Pilzgrotte", "rooms": ["G"]},
+	4: {"name": "Vorratskammer", "rooms": ["V"]},
+	5: {"name": "Kreuzung", "rooms": ["K"]},
+	6: {"name": "Fallenraum & Kerker", "rooms": ["F", "J"]},
+	7: {"name": "Schatzkammer & Labor", "rooms": ["T", "L"]},
+	8: {"name": "Wachraum", "rooms": ["W"]},
+	9: {"name": "Rüstkammer & Krypta", "rooms": ["R", "Y"]},
+	10: {"name": "Spiegelsaal", "rooms": ["M"]},
+	11: {"name": "Bossraum", "rooms": ["X"]},
+}
+const SEAL_CHARS := {"2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "A": 10, "C": 11}
+## Which seals break when: every section in "needs" has to be clean to "at" (hero loot doesn't count, because the
+## Greifzange is only found in the Wachraum). Seals that wait for two sections are content with less.
+const SEALS := [
+	{"opens": [2, 3], "needs": [1], "at": 0.6, "line": "Das Basislager sieht schon viel besser aus! Ich öffne dir gleich zwei Türen: rechts zum Monster-Schlafsaal, links zur Pilzgrotte. Such dir aus, wo du anfängst!"},
+	{"opens": [4], "needs": [2, 3], "at": 0.5, "line": "Schlafsaal und Pilzgrotte sind schon halb sauber! Das Siegel zur Vorratskammer ist offen."},
+	{"opens": [5], "needs": [4], "at": 0.7, "line": "Mein Siegel leuchtet heller! Der Weg zur großen Kreuzung ist frei."},
+	{"opens": [6, 7], "needs": [5], "at": 0.7, "line": "Die Kreuzung glänzt! Links geht es jetzt zu Fallenraum und Kerker, rechts zu Schatzkammer und Labor. Du hast die Wahl!"},
+	{"opens": [8], "needs": [6, 7], "at": 0.5, "line": "Beide Seiten halb sauber, du bist unglaublich! Die Tür zum Wachraum ist offen."},
+	{"opens": [9], "needs": [8], "at": 0.7, "line": "Der Wachraum ist fast wieder vorzeigbar. Weiter geht's zur Rüstkammer und zur Krypta!"},
+	{"opens": [10], "needs": [9], "at": 0.7, "line": "Rüstkammer und Krypta? Fast wie neu! Das Siegel zum Spiegelsaal ist gebrochen. Nicht erschrecken, das im Spiegel bist du."},
+	{"opens": [11], "needs": [10], "at": 0.7, "line": "Das letzte Siegel ist offen! Dahinter liegt der Bossraum. Tief durchatmen, Ysabael. Am besten durch den Mund."},
+]
+const SECRET_SEALED := "Hinter der Wand schwappt es... aber Luminas Siegel hält sie noch fest. Erst muss die Tür zum %s offen sein."
 
 ## Dust looks different per room, but it is all dust: broom + Schuttrutsche.
 const DUST_LOOKS := {
@@ -254,7 +283,7 @@ const UPGRADES := [
 	{"id": "helm3", "name": "Helm-Schleim Stufe 3", "desc": "Noch schneller, trägt 8 Flecken, hüpft flotter", "cost": 700, "needs": "helm2"},
 ]
 
-const INTRO := "Ysabael, da bist du ja! Schau, noch ist alles blitzblank und die Monster sind zu Hause. Aber psst, gleich stürmt eine Heldin durch: Rüstella, die Scharlach-Ritterin. Keine Angst, Helden sehen uns nicht, für die sind wir nur Hintergrund-NPCs. Schau ruhig zu, wie sie den Dungeon verwüstet, oder lauf ihr hinterher.\n\nDanach räumst du auf. Hol dir am Putzregal (an der Wand hinter dir) Besen und Anti-Schleim-Spray: hinlaufen und E drücken. Dann zielst du mit dem Fadenkreuz auf einen Fleck und hältst die linke Maustaste. Ein Beutel fasst nur eine Sorte Dreck: Staub in die Schuttrutsche, Schleim ins Schleimfass.\n\nMein Siegel dort hinten leuchtet heller, je sauberer der Dungeon ist. Ist ein Bereich fast sauber, öffne ich die Tür zum nächsten. Und wenn du mich brauchst: Komm her und drück E, dann quatschen wir.\n\n(Klick ins Bild, um loszulegen. WASD laufen, Maus schauen, 1 / 2 / 3 oder Mausrad wechselt das Werkzeug, M für die große Karte, Esc gibt die Maus frei.)"
+const INTRO := "Ysabael, da bist du ja! Schau, noch ist alles blitzblank und die Monster sind zu Hause. Aber psst, gleich stürmt eine Heldin durch: Rüstella, die Scharlach-Ritterin. Keine Angst, Helden sehen uns nicht, für die sind wir nur Hintergrund-NPCs. Schau ruhig zu, wie sie den Dungeon verwüstet, oder lauf ihr hinterher.\n\nDanach räumst du auf. Hol dir am Putzregal (an der Wand hinter dir) Besen und Anti-Schleim-Spray: hinlaufen und E drücken. Dann zielst du mit dem Fadenkreuz auf einen Fleck und hältst die linke Maustaste. Ein Beutel fasst nur eine Sorte Dreck: Staub in die Schuttrutsche, Schleim ins Schleimfass.\n\nMein Siegel dort hinten leuchtet heller, je sauberer der Dungeon ist. Ist ein Abschnitt fast sauber, öffne ich die Tür zum nächsten. Und wenn du mich brauchst: Komm her und drück E, dann quatschen wir.\n\n(Klick ins Bild, um loszulegen. WASD laufen, Maus schauen, 1 / 2 / 3 oder Mausrad wechselt das Werkzeug, M für die große Karte, Esc gibt die Maus frei.)"
 
 ## Lumina's line when Ysabael enters a room for the first time. {held} = name of the last hero.
 const ROOM_LINES := {
@@ -285,10 +314,6 @@ const SECRET_LINES := {
 	"k": "Ein Versteck hinter der Krypta. Es leuchtet blau... Das kenne ich doch aus Videospielen!",
 	"u": "Eine Abkürzung zurück zum Wachraum! Wie praktisch, damit sind die Wege zum Abgeben viel kürzer.",
 	"p": "Hinter dem Bossraum? Da war ich ja seit Jahrhunderten nicht mehr...",
-}
-const GATE_LINES := {
-	1: "Mein Siegel leuchtet heller! Bereich 1 ist fast sauber, ich öffne dir die Tür zur Kreuzung.",
-	2: "Bereich 2 glänzt! Die Tür zum Wachraum ist offen. Der Weg zum Bossraum ist lang und verwinkelt, aber das schaffst du!",
 }
 const DELIVER_LINES := {
 	"dust": [

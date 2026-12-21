@@ -2,9 +2,8 @@ extends Node3D
 ## Dungeon 1: the sorting test room grown into a whole first-person dungeon.
 ##
 ## The map (scripts/dungeon_data.gd) is drawn as text and turned into floors, walls, ceilings and pillars here.
-## Three areas: base camp + entrance, the crossing with side rooms, and guard room + boss room. Lumina's seal in
-## the base camp glows brighter the cleaner the dungeon gets, and she opens the sealed door to the next area once
-## the current one is mostly clean. Hero footprints lead to secret walls, and every secret room holds a find for
+## Lumina's sealed doors split it into eleven small sections (D.SECTIONS). Her seal in the base camp glows brighter
+## the cleaner the dungeon gets, and she opens the next doors once the current section is mostly clean (D.SEALS). Hero footprints lead to secret walls, and every secret room holds a find for
 ## the album (the golden pan is the dungeon's one legendary item). The sorting loop is the same as in the test
 ## room: aim at one stain, the right tool cleans it, one bag holds one kind of dirt, bring it to the matching
 ## drop-off for mana. Everything is built from Godot primitives, like the other prototypes.
@@ -42,7 +41,7 @@ const MANA_PER_UNIT := 2
 const SHINE_BONUS := 1  # per stain that was cleaned without smearing it first
 const FULL_BAG_BONUS := 3
 const ROOM_BONUS := 10
-const AREA_BONUS := 25
+const SEAL_BONUS := 10  # each time Lumina opens the next section
 const DUNGEON_BONUS := 60
 
 const TOOLS := {
@@ -102,7 +101,9 @@ var first_run_pending := false  # a brand new game starts with Rüstella stormin
 var cell_room := {}  # Vector2i -> room letter (pillars and doors belong to a neighboring room, secret walls to their secret room)
 var cell_h := {}  # Vector2i -> ceiling height
 var rooms := {}  # letter -> {cells, inner, center, visited, clean, area}
-var gate_cells := {}  # 1 / 2 -> Array[Vector2i]
+var cell_section := {}  # Vector2i -> section number (sealed doors and secret rooms have none)
+var gate_cells := {}  # door number -> Array[Vector2i]
+var gate_at := {}  # Vector2i -> door number
 var secret_cells := {}  # secret room letter -> Array[Vector2i]
 var map_w := 0
 var map_h := 0
@@ -136,13 +137,15 @@ var aim_use := ""  # id of the thing under the crosshair or right next to Ysabae
 var drop_nodes := {}
 var drop_pos := {}
 var shelf_tools := {}
-var gates := {}  # n -> {open, body, mesh, label}
+var gates := {}  # door number -> {open, section (behind the door), body, mesh, label}
+var section_total := {}  # section -> stains in it (without hero loot)
+var section_done := {}  # section -> cleaned ones of these
 var secrets := {}  # letter -> {open, body, nodes}
 var collect_nodes := {}  # secret room letter -> Node3D of the find
 var tongs_pickup: Node3D
 var seal_glow: MeshInstance3D
 var seal_light: OmniLight3D
-var seal_gems := {}  # area -> MeshInstance3D
+var seal_gems := {}  # section -> MeshInstance3D
 var aim_ring: Node3D
 var ring_mats := {}
 var torches: Array = []
@@ -598,16 +601,60 @@ func room_left(letter: String) -> int:
 	return n
 
 
-## 0..1: how clean an area is (cleaned stains / all stains in it).
-func area_ratio(area: int) -> float:
-	var total := 0
-	var done := 0
+## Counts the stains per section. Hero loot is left out: the seals must not wait for the Greifzange.
+func _count_sections() -> void:
+	for n in D.SECTIONS:
+		section_total[n] = 0
+		section_done[n] = 0
 	for s in stains:
-		if rooms[s["room"]]["area"] == area:
-			total += 1
-			if s["done"]:
-				done += 1
-	return 1.0 if total == 0 else float(done) / float(total)
+		if s["kind"] == "loot":
+			continue
+		section_total[s["section"]] += 1
+		if s["done"]:
+			section_done[s["section"]] += 1
+
+
+## 0..1: how clean a section is.
+func section_ratio(n: int) -> float:
+	return 1.0 if section_total[n] == 0 else float(section_done[n]) / float(section_total[n])
+
+
+func section_open(n: int) -> bool:
+	for g in gates:
+		if gates[g]["section"] == n:
+			return gates[g]["open"]
+	return true
+
+
+## The entry of D.SEALS that opens a section.
+func _seal_for(section: int) -> Dictionary:
+	for seal: Dictionary in D.SEALS:
+		if seal["opens"].has(section):
+			return seal
+	return {}
+
+
+## How many stains are missing in a section before its part of the seal is done.
+func _seal_missing(seal: Dictionary, section: int) -> int:
+	return maxi(0, ceili(section_total[section] * float(seal["at"]) - 0.001) - section_done[section])
+
+
+## "Pilzgrotte: noch 8 Flecken" for every section the seal is still waiting for.
+func _seal_parts(seal: Dictionary) -> Array:
+	var parts: Array = []
+	for n in seal["needs"]:
+		var left := _seal_missing(seal, n)
+		if left > 0:
+			parts.append("%s: noch %d %s" % [D.SECTIONS[n]["name"], left, "Fleck" if left == 1 else "Flecken"])
+	return parts
+
+
+## The next seal that is still closed, {} when all are open.
+func _next_seal() -> Dictionary:
+	for seal: Dictionary in D.SEALS:
+		if not section_open(seal["opens"][0]):
+			return seal
+	return {}
 
 
 ## A room with no dirt left gets its monsters back (and a little bonus, unless we are just loading).
@@ -642,15 +689,21 @@ func _check_room(letter: String, announce: bool) -> void:
 
 
 func _check_gates(announce: bool) -> void:
-	for n in gates:
-		var g: Dictionary = gates[n]
-		if g["open"] or area_ratio(n) < D.GATE_OPEN_AT:
+	_count_sections()
+	for seal: Dictionary in D.SEALS:
+		if section_open(seal["opens"][0]) or not section_open(seal["needs"][0]) or not _seal_parts(seal).is_empty():
 			continue
-		_open_gate(n, announce)
+		var nearest := -1
+		for n in gates:
+			if not seal["opens"].has(gates[n]["section"]):
+				continue
+			_open_gate(n, announce)
+			if nearest < 0 or player.position.distance_to(gates[n]["center"]) < player.position.distance_to(gates[nearest]["center"]):
+				nearest = n
 		if announce:
-			_lumina_visit_gate(n)
-			mana += AREA_BONUS
-			_say(D.GATE_LINES[n] + "\n(+%d Mana Bereichs-Bonus)" % AREA_BONUS, 8.0)
+			_lumina_visit_gate(nearest)
+			mana += SEAL_BONUS
+			_say(seal["line"] + "\n(+%d Mana Siegel-Bonus)" % SEAL_BONUS, 8.0)
 
 
 # ---------------------------------------------------------------- shelf, drop-offs, doors, secrets
@@ -664,9 +717,14 @@ func _use(id: String) -> void:
 		_deliver(id)
 	elif id.begins_with("gate:"):
 		var n := int(id.substr(5))
-		_hint("Lumina öffnet diese Tür, wenn %s zu %d %% sauber ist (jetzt %d %%)." % [D.AREA_NAMES[n], int(D.GATE_OPEN_AT * 100), int(area_ratio(n) * 100)])
+		_hint("Lumina öffnet diese Tür, wenn genug geputzt ist.  " + "  ·  ".join(_seal_parts(_seal_for(gates[n]["section"]))))
 	elif id.begins_with("secret:"):
-		_open_secret(id.substr(7), true)
+		var letter := id.substr(7)
+		var locked := _secret_locked(letter)
+		if locked > 0:
+			_hint(D.SECRET_SEALED % D.SECTIONS[locked]["name"])
+		else:
+			_open_secret(letter, true)
 	elif id.begins_with("collect:"):
 		_collect(id.substr(8))
 	elif id == "pickup:tongs":
@@ -896,6 +954,14 @@ func _small_button(text: String) -> Button:
 	return b
 
 
+## A random spot on a sealed door, seen from its middle.
+func _gate_offset(n: int) -> Vector3:
+	var along := rng.randf_range(-1.4, 1.4)
+	var across := rng.randf_range(-0.25, 0.25)
+	var up := rng.randf_range(-1.2, 1.2)
+	return Vector3(along, up, across) if gates[n]["along_x"] else Vector3(across, up, along)
+
+
 func _open_gate(n: int, animate: bool) -> void:
 	var g: Dictionary = gates[n]
 	g["open"] = true
@@ -906,13 +972,24 @@ func _open_gate(n: int, animate: bool) -> void:
 	if animate:
 		var p := mesh.global_position
 		for i in 30:
-			_spark(p + Vector3(rng.randf_range(-1.4, 1.4), rng.randf_range(-1.2, 1.2), rng.randf_range(-0.2, 0.2)), Color(0.85, 0.6, 1.0))
+			_spark(p + _gate_offset(n), Color(0.85, 0.6, 1.0))
 		var tw := create_tween()
 		tw.tween_property(mesh, "scale", Vector3(1, 0.02, 1), 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 		tw.tween_callback(mesh.hide)
 	else:
 		mesh.hide()
 	_redraw_map()
+
+
+## A secret wall must not lead around a seal (the shortcut from the Wachraum to the boss room).
+## Returns the still sealed section behind it, 0 if it may be opened.
+func _secret_locked(letter: String) -> int:
+	for c: Vector2i in secret_cells[letter]:
+		for d: Vector2i in DIRS:
+			var n: int = cell_section.get(c + d, 0)
+			if n > 0 and not section_open(n):
+				return n
+	return 0
 
 
 func _open_secret(letter: String, animate: bool) -> void:
@@ -1016,6 +1093,7 @@ func _spawn_dirt() -> void:
 		if done_ids.has(s["id"]):
 			s["done"] = true
 			s["root"].queue_free()
+	_count_sections()
 
 
 ## Wall spots facing into a room: [cell, direction to the wall]. Only straight wall pieces (no corners or doors).
@@ -1045,7 +1123,7 @@ func _new_stain(kind: String, letter: String, center: Vector3, normal: Vector3) 
 	root.basis = _basis_for(normal)
 	root.position = center + normal * 0.005
 	add_child(root)
-	var s := {"id": stains.size(), "kind": kind, "room": letter, "center": center, "normal": normal, "root": root, "blobs": [], "smears": 0, "smear_cd": 0.0, "done": false, "smeared": false, "look": "", "item": {}}
+	var s := {"id": stains.size(), "kind": kind, "room": letter, "section": cell_section[_to_cell(center + normal * 0.2)], "center": center, "normal": normal, "root": root, "blobs": [], "smears": 0, "smear_cd": 0.0, "done": false, "smeared": false, "look": "", "item": {}}
 	stains.append(s)
 	return s
 
@@ -1445,9 +1523,9 @@ func _update_seal() -> void:
 	var m: StandardMaterial3D = seal_glow.material_override
 	m.albedo_color = Color(0.5, 0.45, 0.6).lerp(Color(1.0, 0.92, 0.55), k)
 	seal_light.light_energy = 0.2 + 1.8 * k + sin(t * 2.0) * 0.1 * k
-	for area in seal_gems:
-		var a := area_ratio(area)
-		var gm: StandardMaterial3D = seal_gems[area].material_override
+	for n in seal_gems:
+		var a := section_ratio(n)
+		var gm: StandardMaterial3D = seal_gems[n].material_override
 		gm.albedo_color = Color(0.35, 0.3, 0.45).lerp(Color(1.0, 0.85, 0.4), a) if a < 1.0 else Color(1.0, 0.97, 0.75)
 
 
@@ -1468,7 +1546,7 @@ func _update_gate_labels() -> void:
 		var g: Dictionary = gates[n]
 		if g["open"]:
 			continue
-		var txt := "%s\nversiegelt\n%s: %d %% sauber (ab %d %% öffne ich)" % [D.AREA_NAMES[n + 1], D.AREA_NAMES[n].split(":")[0], int(area_ratio(n) * 100), int(D.GATE_OPEN_AT * 100)]
+		var txt := "%s\n%s" % [D.SECTIONS[g["section"]]["name"], "\n".join(_seal_parts(_seal_for(g["section"])))]
 		if g["label"].text != txt:
 			g["label"].text = txt
 		g["label"].visible = player.position.distance_to(g["label"].position) < 9.0
@@ -1498,13 +1576,11 @@ func _update_ui(delta: float) -> void:
 				room_label.text = info["name"] + "  ·  " + ("blitzblank!" if left == 0 else "noch %d Flecken" % (left - waiting))
 		else:
 			room_label.text = info["name"] + "  ·  Geheimraum!"
-	var parts: Array = []
-	for area in [1, 2, 3]:
-		if area == 1 or gates[area - 1]["open"]:
-			parts.append("Bereich %d: %d %%" % [area, int(area_ratio(area) * 100)])
-		else:
-			parts.append("Bereich %d: versiegelt" % area)
-	seal_label.text = "Siegel  ·  " + "  ·  ".join(parts)
+	var seal := _next_seal()
+	if seal.is_empty():
+		seal_label.text = "Alle Siegel offen  ·  Dungeon: %d %% sauber" % int(100.0 * (1.0 - float(stains_left()) / maxf(1.0, stains.size())))
+	else:
+		seal_label.text = "Nächstes Siegel  ·  " + "  ·  ".join(_seal_parts(seal))
 	if bag_count == 0:
 		bag_label.text = "Beutel: leer  (0 / %d)" % bag_cap()
 	else:
@@ -1799,9 +1875,13 @@ func _redraw_map() -> void:
 			col = col.lerp(Color(0.85, 0.78, 0.6), 1.0 - float(room_left(r)) / maxf(1.0, float(room["total"])))
 		if ch == "o":
 			col = col.darkened(0.5)
-		elif ch == "1" or ch == "2":
-			col = Color(0.98, 0.86, 0.5) if gates[int(ch)]["open"] else Color(0.75, 0.45, 1.0)
 		map_img.set_pixelv(c, col)
+	# sealed doors show up as soon as one side of them is known
+	for c: Vector2i in gate_at:
+		for d: Vector2i in DIRS:
+			var n := c + d
+			if cell_room.has(n) and not gate_at.has(n) and rooms[cell_room[n]]["visited"]:
+				map_img.set_pixelv(c, Color(0.98, 0.86, 0.5) if gates[gate_at[c]]["open"] else Color(0.75, 0.45, 1.0))
 	map_tex.update(map_img)
 
 
@@ -1928,10 +2008,10 @@ func _save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if not f:
 		return
-	var gates_open: Array = []
-	for n in gates:
-		if gates[n]["open"]:
-			gates_open.append(n)
+	var sections_open: Array = []
+	for n in D.SECTIONS:
+		if section_open(n):
+			sections_open.append(n)
 	var secrets_open: Array = []
 	for s in secrets:
 		if secrets[s]["open"]:
@@ -1941,9 +2021,9 @@ func _save() -> void:
 		if rooms[r]["visited"]:
 			visited.append(r)
 	f.store_string(JSON.stringify({
-		"version": 3, "mana": mana, "upgrades": upgrades, "seed": dirt_seed, "run": run,
+		"version": 4, "mana": mana, "upgrades": upgrades, "seed": dirt_seed, "run": run,
 		"done": done_ids.keys(), "tools": tools_owned, "bag": [bag_kind, bag_count, bag_shine],
-		"gates": gates_open, "secrets": secrets_open, "album": album, "visited": visited,
+		"sections": sections_open, "secrets": secrets_open, "album": album, "visited": visited,
 		"pos": [player.position.x, player.position.z], "yaw": yaw,
 		"helper": [helper_found, helper_bag_kind, helper_bag_count],
 	}))
@@ -1961,7 +2041,7 @@ func _load() -> void:
 	if not f:
 		return
 	var data = JSON.parse_string(f.get_as_text())
-	if typeof(data) != TYPE_DICTIONARY or not int(data.get("version", 0)) in [2, 3]:
+	if typeof(data) != TYPE_DICTIONARY or not int(data.get("version", 0)) in [2, 3, 4]:
 		return
 	has_save = true
 	mana = int(data.get("mana", 0))
@@ -1999,6 +2079,20 @@ func _load() -> void:
 		start_yaw = float(data.get("yaw", start_yaw))
 
 
+## The sections that were open in the save file. Version 3 had only two doors, so everything that could be reached
+## back then stays open.
+func _loaded_sections() -> Array:
+	if int(_loaded.get("version", 0)) != 3:
+		return _loaded.get("sections", []).map(func(n): return int(n))
+	var open := [1, 2, 3, 4]
+	var old: Array = _loaded.get("gates", []).map(func(n): return int(n))
+	if old.has(1):
+		open.append_array([5, 6, 7])
+	if old.has(2):
+		open.append_array([8, 9, 10, 11])
+	return open
+
+
 ## After the level and the dirt are built: opens saved doors and secrets, hides taken tools and finds,
 ## and brings back the monsters of clean rooms.
 func _apply_progress() -> void:
@@ -2006,9 +2100,9 @@ func _apply_progress() -> void:
 		_build_portal()
 	if upgrades["portal2"]:
 		_build_portal2()
-	for n in _loaded.get("gates", []):
-		if gates.has(int(n)):
-			_open_gate(int(n), false)
+	for n in gates:
+		if _loaded_sections().has(gates[n]["section"]):
+			_open_gate(n, false)
 	for s in _loaded.get("secrets", []):
 		if secrets.has(s):
 			_open_secret(s, false)
@@ -2138,10 +2232,16 @@ func _index_map() -> void:
 					if not secret_cells.has(r):
 						secret_cells[r] = []
 					secret_cells[r].append(c)
-				elif ch == "1" or ch == "2":
-					if not gate_cells.has(int(ch)):
-						gate_cells[int(ch)] = []
-					gate_cells[int(ch)].append(c)
+				elif D.SEAL_CHARS.has(ch):
+					# neighboring cells with the same character are one door
+					var id := gate_cells.size() + 1
+					for d: Vector2i in DIRS:
+						if gate_at.has(c + d) and _ch(c + d) == ch:
+							id = gate_at[c + d]
+					if not gate_cells.has(id):
+						gate_cells[id] = []
+					gate_cells[id].append(c)
+					gate_at[c] = id
 			cell_room[c] = r
 			cell_h[c] = D.ROOMS[r]["h"]
 			rooms[r]["cells"].append(c)
@@ -2164,6 +2264,22 @@ func _index_map() -> void:
 			var d: Dictionary = D.ROOMS[letter]["dirt"]
 			for k in d:
 				room["total"] += d[k]
+	_index_sections()
+
+
+## Floods the map from the rooms of every section, up to the sealed doors and secret walls.
+func _index_sections() -> void:
+	for n in D.SECTIONS:
+		var queue: Array = []
+		for letter in D.SECTIONS[n]["rooms"]:
+			queue.append_array(rooms[letter]["inner"])
+		while not queue.is_empty():
+			var c: Vector2i = queue.pop_back()
+			if cell_section.has(c) or not cell_room.has(c) or gate_at.has(c) or _ch(c) == "S":
+				continue
+			cell_section[c] = n
+			for d: Vector2i in DIRS:
+				queue.append(c + d)
 
 
 # ---------------------------------------------------------------- building blocks
@@ -2535,7 +2651,7 @@ func _build_base_camp() -> void:
 	drop_pos["barrel"] = Vector2(barrel.position.x, barrel.position.z)
 	blocked.append(Vector3(barrel.position.x, barrel.position.z, 1.2))
 
-	# Lumina's seal on the back wall: glows brighter the cleaner the dungeon is. One gem per area.
+	# Lumina's seal on the back wall: glows brighter the cleaner the dungeon is. One gem per section.
 	var seal := Node3D.new()
 	seal.position = Vector3(2.8, 1.9, z1 - 0.02)
 	seal.rotation = Vector3(PI / 2, 0, 0)
@@ -2545,11 +2661,11 @@ func _build_base_camp() -> void:
 	seal_glow.material_override = seal_glow.material_override.duplicate()
 	_part(seal, m_box, Color(0.95, 0.9, 0.7), Vector3(0, -0.02, 0), Vector3(0.08, 0.01, 0.8), Vector3.ZERO, "glow", false)
 	_part(seal, m_box, Color(0.95, 0.9, 0.7), Vector3(0, -0.02, 0), Vector3(0.8, 0.01, 0.08), Vector3.ZERO, "glow", false)
-	for area in [1, 2, 3]:
-		var a: float = -PI / 2 + (area - 2) * 0.9
-		var gem := _part(seal, m_sphere, Color(0.35, 0.3, 0.45), Vector3(cos(a) * 0.72, -0.04, sin(a) * 0.72), Vector3(0.2, 0.12, 0.2), Vector3.ZERO, "glow", false)
+	for n in D.SECTIONS:
+		var a: float = PI / 2 + n * TAU / D.SECTIONS.size()
+		var gem := _part(seal, m_sphere, Color(0.35, 0.3, 0.45), Vector3(cos(a) * 0.72, -0.04, sin(a) * 0.72), Vector3(0.16, 0.1, 0.16), Vector3.ZERO, "glow", false)
 		gem.material_override = gem.material_override.duplicate()
-		seal_gems[area] = gem
+		seal_gems[n] = gem
 	seal_light = OmniLight3D.new()
 	seal_light.light_color = Color(1.0, 0.9, 0.6)
 	seal_light.omni_range = 4.5
@@ -2564,7 +2680,6 @@ func _build_base_camp() -> void:
 	blocked.append(Vector3(6.0, -5.3, 0.7))
 	camp_mess.append(_part(self, m_box, Color(0.8, 0.8, 0.85), Vector3(-3.0, 2.3, z0 + 0.35), Vector3(0.06, 0.06, 0.8), Vector3(0.35, 0.2, 0), "metal"))
 	camp_mess.append(_part(self, m_box, Color(0.55, 0.35, 0.2), Vector3(-3.0, 2.15, z0 + 0.73), Vector3(0.3, 0.06, 0.06), Vector3(0.35, 0.2, 0)))
-	_sign(Vector3(0.5, 2.6, z0 + 0.4), "Zum Dungeon  ↑", Vector3.ZERO, Color(0.95, 0.85, 0.7))
 
 
 func _build_portal() -> void:
@@ -2911,7 +3026,7 @@ func _sign(p: Vector3, text: String, rot: Vector3, c := Color(1, 0.95, 0.85)) ->
 	return l
 
 
-## Lumina's magic barriers between the areas.
+## Lumina's magic barriers between the sections.
 func _build_gates() -> void:
 	for n in gate_cells:
 		var cells: Array = gate_cells[n]
@@ -2934,14 +3049,14 @@ func _build_gates() -> void:
 		# seal pattern on the barrier
 		for side in [-1.0, 1.0]:
 			var off := Vector3(0, 0, side * 0.09) if along_x else Vector3(side * 0.09, 0, 0)
-			_part(mesh, m_torus, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(0.9, 0.3, 0.9), Vector3(PI / 2, 0, 0) if along_x else Vector3(0, 0, PI / 2), "glow", false)
-			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(0.08, 1.3, 0.02) if along_x else Vector3(0.02, 1.3, 0.08), Vector3.ZERO, "glow", false)
-			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(1.3, 0.08, 0.02) if along_x else Vector3(0.02, 0.08, 1.3), Vector3.ZERO, "glow", false)
+			_part(mesh, m_torus, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.4, 0), Vector3(0.7, 0.3, 0.7), Vector3(PI / 2, 0, 0) if along_x else Vector3(0, 0, PI / 2), "glow", false)
+			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.4, 0), Vector3(0.08, 1.0, 0.02) if along_x else Vector3(0.02, 1.0, 0.08), Vector3.ZERO, "glow", false)
+			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.4, 0), Vector3(1.0, 0.08, 0.02) if along_x else Vector3(0.02, 0.08, 1.0), Vector3.ZERO, "glow", false)
 		var label := Label3D.new()
 		label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		label.position = center + Vector3(0, minf(h, 3.0) - 0.7, 0)
-		label.font_size = 36
-		label.outline_size = 10
+		label.position = center + Vector3(0, minf(h, 3.0) - 0.5, 0)
+		label.font_size = 44
+		label.outline_size = 16
 		label.pixel_size = 0.0042
 		label.modulate = Color(0.95, 0.85, 1.0)
 		label.outline_modulate = Color(0.12, 0.05, 0.2)
@@ -2951,7 +3066,7 @@ func _build_gates() -> void:
 		label.outline_render_priority = 2
 		add_child(label)
 		var body := _collider(center + Vector3(0, h / 2, 0), Vector3(size.x, h, maxf(size.z, 0.4)) if along_x else Vector3(maxf(size.x, 0.4), h, size.z), "gate:%d" % n)
-		gates[n] = {"open": false, "body": body, "mesh": mesh, "label": label}
+		gates[n] = {"open": false, "section": D.SEAL_CHARS[_ch(cells[0])], "center": center, "along_x": along_x, "body": body, "mesh": mesh, "label": label}
 
 
 ## Secret walls: look like the wall around them (a bit cracked), the hero's footprints lead there, E opens them.
@@ -3461,11 +3576,13 @@ func _talk(text: String) -> void:
 
 func _talk_status() -> String:
 	var lines: Array = []
-	for area in [1, 2, 3]:
-		if area == 1 or gates[area - 1]["open"]:
-			lines.append("%s: %d %% sauber" % [D.AREA_NAMES[area], int(area_ratio(area) * 100)])
-		else:
-			lines.append("%s: noch versiegelt" % D.AREA_NAMES[area])
+	var opened := D.SECTIONS.keys().filter(func(n): return section_open(n)).size()
+	var seal := _next_seal()
+	if seal.is_empty():
+		lines.append("Alle Siegel sind offen.")
+	else:
+		lines.append("%d von %d Abschnitten sind offen." % [opened, D.SECTIONS.size()])
+		lines.append("Nächstes Siegel (%s): %s." % [" und ".join(seal["opens"].map(func(n): return D.SECTIONS[n]["name"])), ", ".join(_seal_parts(seal))])
 	var dirty: Array = []
 	for letter in D.ROOM_ORDER:
 		if rooms[letter]["visited"] and room_left(letter) > 0:
@@ -3911,7 +4028,7 @@ func _update_hero(delta: float) -> void:
 			hero["flashed"][n] = true
 			var p: Vector3 = gates[n]["mesh"].global_position
 			for i in 30:
-				_spark(p + Vector3(rng.randf_range(-1.4, 1.4), rng.randf_range(-1.2, 1.2), rng.randf_range(-0.3, 0.3)), Color(0.85, 0.6, 1.0))
+				_spark(p + _gate_offset(n), Color(0.85, 0.6, 1.0))
 	for s in stains:
 		if s.get("pending", false) and Vector2(s["center"].x - node.position.x, s["center"].z - node.position.z).length() < HERO_REVEAL:
 			_reveal(s)
@@ -4154,7 +4271,7 @@ func _helper_walkable(c: Vector2i) -> bool:
 		return false
 	if ch == "S" and not secrets[cell_room[c]]["open"]:
 		return false
-	if (ch == "1" or ch == "2") and not gates[int(ch)]["open"]:
+	if gate_at.has(c) and not gates[gate_at[c]]["open"]:
 		return false
 	return true
 
