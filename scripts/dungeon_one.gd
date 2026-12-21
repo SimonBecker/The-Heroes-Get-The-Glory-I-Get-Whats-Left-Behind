@@ -3238,6 +3238,27 @@ func _build_hero_model(id: String) -> Dictionary:
 		bottom = Color(0.18, 0.17, 0.22)
 		blade = Color(0.45, 0.85, 1.0)
 		blade_flag = "glow"
+	elif id == "ramenzo":
+		hair = Color(1.0, 0.85, 0.25)
+		top = Color(1.0, 0.5, 0.12)
+		bottom = Color(1.0, 0.5, 0.12)
+	elif id == "sinistro":
+		hair = Color(0.1, 0.1, 0.18)
+		top = Color(0.3, 0.22, 0.42)
+		bottom = Color(0.15, 0.13, 0.22)
+		blade = Color(0.7, 0.6, 1.0)
+		blade_flag = "glow"
+	elif id == "mandarino":
+		hair = Color(1.0, 0.55, 0.15)
+		top = Color(0.1, 0.09, 0.1)
+		bottom = Color(0.1, 0.09, 0.1)
+		blade = Color(0.15, 0.14, 0.16)
+	elif id == "wauzimaru":
+		hair = Color(0.95, 0.95, 0.97)
+		top = Color(0.8, 0.15, 0.15)
+		bottom = Color(0.8, 0.15, 0.15)
+		blade = Color(0.95, 0.93, 0.88)
+	var long_hair := id == "ruestella" or id == "wauzimaru"
 	# legs (pivot at the hip)
 	for sx in [-0.11, 0.11]:
 		var leg := Node3D.new()
@@ -3270,13 +3291,21 @@ func _build_hero_model(id: String) -> Dictionary:
 		if sx > 0:
 			_part(arm_n, m_box, Color(0.5, 0.35, 0.2), Vector3(0, -0.62, 0.08), Vector3(0.05, 0.05, 0.2))
 			_part(arm_n, m_box, Color(0.95, 0.8, 0.35), Vector3(0, -0.62, 0.17), Vector3(0.2, 0.04, 0.04), Vector3.ZERO, "metal")
-			_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.62), Vector3(0.025, 0.07, 0.85), Vector3.ZERO, blade_flag)
+			if id == "mandarino":  # a cleaver that is far too big
+				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.85), Vector3(0.04, 0.26, 1.35), Vector3.ZERO, "metal")
+				_part(arm_n, m_box, Color(0.85, 0.85, 0.9), Vector3(0, -0.5, 0.85), Vector3(0.042, 0.03, 1.35), Vector3.ZERO, "metal")
+			elif id == "wauzimaru":  # a big tooth of a sword
+				_part(arm_n, m_cone, blade, Vector3(0, -0.62, 0.7), Vector3(0.22, 1.0, 0.06), Vector3(PI / 2, 0, 0))
+			elif id == "ramenzo":  # just a little throwing knife
+				_part(arm_n, m_cone, Color(0.4, 0.4, 0.45), Vector3(0, -0.62, 0.3), Vector3(0.06, 0.25, 0.03), Vector3(PI / 2, 0, 0), "metal")
+			else:
+				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.62), Vector3(0.025, 0.07, 0.85), Vector3.ZERO, blade_flag)
 		m["arms"].append(arm_n)
 	# head and hair
 	_part(body, m_sphere, skin, Vector3(0, 1.66, 0.01), Vector3(0.28, 0.3, 0.27))
 	for sx in [-0.06, 0.06]:
 		_part(body, m_sphere, Color(0.12, 0.08, 0.1), Vector3(sx, 1.67, 0.13), Vector3(0.04, 0.055, 0.02), Vector3.ZERO, "", false)
-	if id == "ruestella":
+	if long_hair:
 		_part(body, m_sphere, hair, Vector3(0, 1.74, -0.05), Vector3(0.31, 0.27, 0.3))
 		_part(body, m_box, hair, Vector3(0, 1.79, 0.09), Vector3(0.24, 0.07, 0.1), Vector3(0.3, 0, 0))
 		_part(body, m_sphere, hair, Vector3(0, 1.3, -0.13), Vector3(0.34, 0.85, 0.14))
@@ -3287,6 +3316,16 @@ func _build_hero_model(id: String) -> Dictionary:
 		for i in 6:
 			var a := i * TAU / 6.0
 			_part(body, m_cone, hair, Vector3(cos(a) * 0.1, 1.82, sin(a) * 0.1 - 0.02), Vector3(0.1, 0.2, 0.1), Vector3(sin(a) * 0.8, 0, -cos(a) * 0.8))
+	if id == "wauzimaru":  # dog ears on top
+		for sx in [-0.09, 0.09]:
+			_part(body, m_cone, hair, Vector3(sx, 1.9, -0.02), Vector3(0.09, 0.14, 0.06))
+			_part(body, m_cone, Color(1.0, 0.75, 0.75), Vector3(sx, 1.89, 0.005), Vector3(0.05, 0.09, 0.02))
+	elif id == "ramenzo":  # long red scarf
+		_part(body, m_torus, Color(0.85, 0.15, 0.2), Vector3(0, 1.48, 0), Vector3(0.18, 0.4, 0.16))
+		_part(body, m_box, Color(0.85, 0.15, 0.2), Vector3(0.05, 1.2, -0.18), Vector3(0.1, 0.5, 0.03), Vector3(0.3, 0, 0.1))
+	elif id == "sinistro":  # tied cloth belt
+		_part(body, m_torus, Color(0.55, 0.45, 0.8), Vector3(0, 0.92, 0), Vector3(0.24, 0.4, 0.15))
+	if id == "haruto":
 		# Haruto's status window: pops up when he shouts "Status!"
 		var win := Node3D.new()
 		win.position = Vector3(0.75, 1.75, 0.2)
@@ -3503,6 +3542,21 @@ func _hero_quip_effect(q: String) -> void:
 			_spark(node.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.7, 0.9) if i % 2 == 0 else Color(1.0, 0.9, 0.5))
 	elif q.begins_with("Status") and hero["extra"] != null:
 		hero["extra"].visible = true
+	elif q == "Ich bin viele!":
+		# Ramenzo copies himself for a moment.
+		for side in [-1.0, 1.0]:
+			var c: Dictionary = _build_hero_model(hero["data"]["id"])
+			var cn: Node3D = c["node"]
+			cn.position = node.position
+			cn.rotation.y = node.rotation.y
+			var off: Vector3 = Vector3(cos(node.rotation.y), 0, -sin(node.rotation.y)) * side * 0.9
+			var tw := create_tween()
+			tw.tween_property(cn, "position", node.position + off, 0.25)
+			tw.tween_interval(1.8)
+			tw.tween_callback(func():
+				_poof(cn.position + Vector3(0, 1.0, 0), Color(0.9, 0.9, 0.9), 12)
+				cn.queue_free())
+			_poof(node.position + off + Vector3(0, 1.0, 0), Color(0.9, 0.9, 0.9), 12)
 
 
 func _hero_enter_room(r: String) -> void:
@@ -3512,7 +3566,9 @@ func _hero_enter_room(r: String) -> void:
 	if not hero["fight"].is_empty() and hero["state"] == "run":
 		hero["state"] = "fight"
 		hero["wait"] = 0.25
-		_hero_say(hero["data"]["fight"][rng.randi() % hero["data"]["fight"].size()], 2.2)
+		var line: String = hero["data"]["fight"][rng.randi() % hero["data"]["fight"].size()]
+		_hero_say(line, 2.2)
+		_hero_quip_effect(line)
 
 
 func _hero_swing() -> void:

@@ -99,6 +99,9 @@ const DUST_LOOKS := {
 	"glitzer": {"a": Color(0.95, 0.55, 0.85), "b": Color(1.0, 0.85, 0.45), "rock": false},  # Rüstella's armor-change glitter
 	"kuchen": {"a": Color(0.98, 0.9, 0.75), "b": Color(0.9, 0.3, 0.38), "rock": false},  # strawberry cake crumbs
 	"asche": {"a": Color(0.2, 0.19, 0.21), "b": Color(0.45, 0.4, 0.4), "rock": true},  # Haruto's "just a normal fireball"
+	"nudeln": {"a": Color(1.0, 0.88, 0.5), "b": Color(0.95, 0.75, 0.35), "rock": false},  # Ramenzo's noodle soup
+	"russ": {"a": Color(0.16, 0.14, 0.2), "b": Color(0.55, 0.45, 0.85), "rock": true},  # soot from Sinistro's purple lightning
+	"fell": {"a": Color(0.95, 0.94, 0.92), "b": Color(0.8, 0.78, 0.75), "rock": false},  # Wauzimaru sheds
 }
 
 ## The heroes who storm through the dungeon, one per run, in this order (then it starts again).
@@ -137,6 +140,50 @@ const HEROES := [
 		"notice": ["Hat mich da wer angeguckt? Nö. Niemand guckt Schleime an.", "Blubb? ...Hm, da war nichts."],
 		"boss": "König Wabbel? Cousin! ...Sorry, Cousin. Quest ist Quest.",
 		"done": "Schlabbert ist durch. Er war sehr höflich und hat ALLES vollgeschleimt. Das Schleimfass wird sich freuen.",
+	},
+	{
+		"id": "ramenzo", "name": "Ramenzo", "title": "der laute Ninja", "speed": 5.0,
+		"looks": ["nudeln", "staub"], "dust": 1.3, "slime": 0.8,
+		"bio": "Ramenzo, der laute Ninja aus dem Nudeldorf. Knallorange, also ungefähr so unauffällig wie ein Feuerwerk. Will der größte Ninja aller Zeiten werden und erzählt das JEDEM. Isst Nudelsuppe im Laufen. Kleckert im Laufen.",
+		"enter": "Hörst du das, Ysabael? Das ist Ramenzo, der laute Ninja. Ninjas sollten eigentlich leise sein...",
+		"quips": ["Ich werde der größte Ninja aller Zeiten!", "Ich bin viele!", "Hat hier jemand Nudelsuppe?", "Ich gebe niemals auf! ...Wo geht's lang?"],
+		"fight": ["Ninja-Wirbel!", "Ich bin viele!", "Nimm das, echt jetzt!"],
+		"notice": ["Ha! Ich spüre eine Präsenz! ...Nee, war meine Suppe.", "Ein Ninja sieht alles! ...Außer dich, offenbar."],
+		"boss": "Ich hab gewonnen! Jetzt erstmal eine große Nudelsuppe!",
+		"done": "Ramenzo ist durch. Er hat sich zehnmal verdoppelt, und alle zehn haben Nudelsuppe verschüttet. Überall Nudeln, Ysabael. ÜBERALL.",
+	},
+	{
+		"id": "sinistro", "name": "Sinistro", "title": "der ewige Rivale", "speed": 4.4,
+		"looks": ["russ", "staub"], "dust": 1.0, "slime": 0.9,
+		"bio": "Sinistro, der ewige Rivale. Dunkler Umhang, dunkle Vergangenheit, dunkle Laune. Redet fast nur in einem Wort: »Hmpf.« Lässt lila Blitze los, wenn er beleidigt ist. Er ist immer beleidigt.",
+		"enter": "Ysabael... Sinistro, der ewige Rivale, betritt den Dungeon. Er guckt schon wieder so finster.",
+		"quips": ["Hmpf.", "Ich gehe meinen eigenen Weg.", "Ihr seid alle unter meinem Niveau.", "...Hmpf."],
+		"fight": ["Lila Blitz!", "Zu langsam.", "Hmpf."],
+		"notice": ["Ich spüre, dass mich jemand beobachtet. ...Hmpf. Egal.", "Da war doch... Hmpf. Nichts."],
+		"boss": "Zu schwach. ...Hmpf.",
+		"done": "Sinistro ist durch. Er hat kein einziges Wort gesagt außer »Hmpf« und überall lila Ruß verteilt. Teenager...",
+	},
+	{
+		"id": "mandarino", "name": "Mandarino", "title": "der Seelenmäher", "speed": 4.2,
+		"looks": ["staub"], "dust": 1.4, "slime": 0.8,
+		"bio": "Mandarino, der Seelenmäher. Orange Haare, schwarze Robe und ein Hackmesser, das größer ist als er selbst. Wollte eigentlich nur zur Schule gehen. Haut seitdem alles kurz und klein. Vor allem Wände.",
+		"enter": "Pass auf, Ysabael! Mandarino, der Seelenmäher, betritt den Dungeon. Mit DEM Messer. Meine armen Wände...",
+		"quips": ["Ich wollte doch nur zur Schule!", "Mein Messer hat einen Namen. Ich verrate ihn nicht.", "Ganz schön viele Seelen hier.", "Hrraaah!"],
+		"fight": ["Mondsichel-Hieb!", "Hrraaah!", "Aus dem Weg!"],
+		"notice": ["Hm, ein Geist? ...Nee, zu sauber für einen Geist.", "Ich seh Geister, aber dich seh ich nicht. Komisch."],
+		"boss": "Fertig. Kann ich jetzt zur Schule?",
+		"done": "Mandarino ist durch. Er hat mit seinem Riesenmesser die halben Wände zu Schutt gehackt. Das wird ein Staub-Marathon, Ysabael.",
+	},
+	{
+		"id": "wauzimaru", "name": "Wauzimaru", "title": "der Halbdämon", "speed": 5.2,
+		"looks": ["fell", "staub"], "dust": 1.2, "slime": 0.9,
+		"bio": "Wauzimaru, der Halbdämon. Lange weiße Haare, rote Kutte und flauschige Hundeohren, die er HASST, wenn man sie anfasst. Haart. Sehr. Hat ein Schwert, das aussieht wie ein riesiger Zahn.",
+		"enter": "Ysabael, schnell! Wauzimaru, der Halbdämon, kommt. Ich hab gerade erst die Fellknäuel vom letzten Mal weggesaugt...",
+		"quips": ["Ich bin kein Hund!", "Ich rieche... Erdbeerkuchen? Nein, Schleim.", "Fass meine Ohren nicht an!", "Wuff. ...Das hab ich nicht gesagt!"],
+		"fight": ["Krallen-Wirbel!", "Grrr!", "Ich bin KEIN Hund!"],
+		"notice": ["Schnüffel... Hier riecht es nach Putzmittel. Komisch.", "Meine Ohren hören einen Besen. ...Einbildung."],
+		"boss": "Ha! Der Wackelpudding war keine Herausforderung!",
+		"done": "Wauzimaru ist durch. Er hat in jedem Raum gehaart. Ich könnte aus dem Fell einen zweiten Wauzimaru stricken.",
 	},
 ]
 
