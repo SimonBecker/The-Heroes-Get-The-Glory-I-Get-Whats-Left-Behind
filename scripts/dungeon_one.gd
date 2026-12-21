@@ -1,0 +1,2804 @@
+extends Node3D
+## Dungeon 1: the sorting test room grown into a whole first-person dungeon.
+##
+## The map (scripts/dungeon_data.gd) is drawn as text and turned into floors, walls, ceilings and pillars here.
+## Three areas: base camp + entrance, the crossing with side rooms, and guard room + boss room. Lumina's seal in
+## the base camp glows brighter the cleaner the dungeon gets, and she opens the sealed door to the next area once
+## the current one is mostly clean. Hero footprints lead to secret walls, and every secret room holds a find for
+## the album (the golden pan is the dungeon's one legendary item). The sorting loop is the same as in the test
+## room: aim at one stain, the right tool cleans it, one bag holds one kind of dirt, bring it to the matching
+## drop-off for mana. Everything is built from Godot primitives, like the other prototypes.
+
+const D := preload("res://scripts/dungeon_data.gd")
+const StoneShader := preload("res://scripts/stone.gdshader")
+const SAVE_PATH := "user://dungeon_1.json"
+const OLD_PROTOTYPE := "res://main_3d.tscn"
+
+const EYE_H := 1.5
+const REACH := 3.2  # how far the crosshair reaches for cleaning
+const USE_REACH := 2.6  # how far away shelf, drop-offs, doors and finds can be used
+const TOOL_RADIUS := 0.3  # the tool only works in this small circle around the aimed spot
+const BROOM_RADIUS_2 := 0.42  # with the "Breiter Besenkopf" upgrade
+const PLAYER_SPEED := 4.2
+const MOUSE_SENS := 0.0025
+const TURN_SPEED := 2.2
+const PITCH_MIN := -1.45
+const PITCH_MAX := 1.2
+const MAX_PARTICLES := 600
+const MAX_SMEARS := 4  # a stain can grow at most this many extra blobs from wrong tools
+const CHUNK := 6  # floors and walls are built in blocks of 6 x 6 m, so each block only gets the torches near it
+const TORCH_SPACING := 5.5
+const LIGHT_DIST := 22.0  # torches further away than this are switched off
+const DRAW_DIST := 30.0  # dirt further away than this is hidden
+
+# Balancing (start values from the game design doc, to be tuned while testing)
+const BAG_SIZE := 6
+const BAG_SIZE_2 := 10
+const BAG_SIZE_3 := 14
+const MANA_PER_UNIT := 2
+const SHINE_BONUS := 1  # per stain that was cleaned without smearing it first
+const FULL_BAG_BONUS := 3
+const ROOM_BONUS := 10
+const AREA_BONUS := 25
+const DUNGEON_BONUS := 60
+
+const TOOLS := {
+	"broom": {"name": "Besen", "cleans": "dust", "what": "Staub, Glitzer & Krümel"},
+	"spray": {"name": "Anti-Schleim-Spray", "cleans": "slime", "what": "Schleimflecken"},
+	"tongs": {"name": "Greifzange", "cleans": "loot", "what": "Heldenkram"},
+}
+const TOOL_ORDER := ["broom", "spray", "tongs"]
+const DIRT := {
+	"dust": {"name": "Staub", "tool": "broom", "to_drop": "zur Schuttrutsche", "hp": 0.35, "color": Color(0.85, 0.75, 0.6)},
+	"slime": {"name": "Schleim", "tool": "spray", "to_drop": "zum Schleimfass", "hp": 0.55, "color": Color(0.5, 0.95, 0.45)},
+	"loot": {"name": "Heldenkram", "tool": "tongs", "to_drop": "zur Schatztruhe in der Schatzkammer", "hp": 0.45, "color": Color(1.0, 0.85, 0.4)},
+}
+const DROPS := {
+	"chute": {"name": "Schuttrutsche", "accepts": ["dust"], "into": "in die Schuttrutsche"},
+	"barrel": {"name": "Schleimfass", "accepts": ["slime"], "into": "ins Schleimfass"},
+	"chest": {"name": "Schatztruhe", "accepts": ["loot"], "into": "in die Schatztruhe"},
+	"portal": {"name": "Abgabe-Portal", "accepts": ["dust", "slime"], "into": "ins Abgabe-Portal"},
+}
+const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+var rng := RandomNumberGenerator.new()  # effects, smearing, monsters
+var gen := RandomNumberGenerator.new()  # dirt placement, seeded so a saved game gets the same dirt back
+var t := 0.0
+
+# progress (saved)
+var mana := 0
+var upgrades := {"bag": false, "nozzle": false, "shoes": false, "broomhead": false, "bag3": false, "portal": false, "finder": false}
+var tools_owned: Array = []
+var tool := ""  # tool in hand, "" = empty hands
+var bag_kind := ""  # "" while the bag is empty
+var bag_count := 0
+var bag_shine := 0
+var dirt_seed := 0
+var run := 1  # how many heroes went through so far
+var done_ids := {}  # ids of cleaned stains (from the save file)
+var album: Array = []
+var has_save := false
+var start_pos := Vector3(-3.0, 0, 3.6)
+var start_yaw := PI / 2
+var all_clean := false
+
+# map
+var cell_room := {}  # Vector2i -> room letter (pillars and doors belong to a neighboring room, secret walls to their secret room)
+var cell_h := {}  # Vector2i -> ceiling height
+var rooms := {}  # letter -> {cells, inner, center, visited, clean, area}
+var gate_cells := {}  # 1 / 2 -> Array[Vector2i]
+var secret_cells := {}  # secret room letter -> Array[Vector2i]
+var map_w := 0
+var map_h := 0
+var blocked: Array = []  # Vector3(x, z, radius): props that dirt and torches keep away from
+
+# stains: {id, kind, room, center: Vector3, normal: Vector3, root: Node3D, blobs: Array, smears, smear_cd, done, smeared, item}
+# blob:   {pos: Vector3 (world), local: Vector3, r: float, hp: float, max_hp: float, node: Node3D, hit: float}
+var stains: Array = []
+
+# first person
+var player: CharacterBody3D
+var camera: Camera3D
+var hand: Node3D
+var arm: Node3D
+var tool_models := {}
+var tong_arms: Array = []
+var yaw := PI / 2
+var pitch := -0.3
+var walk_phase := 0.0
+var clean_held := false  # left mouse button held while looking around
+var working := 0.0  # 0..1, how much the tool is in use (for the animation)
+var current_room := ""
+
+# what the crosshair points at (updated in _physics_process)
+var aim_hit := false
+var aim_pos := Vector3.ZERO
+var aim_normal := Vector3.UP
+var aim_use := ""  # id of the thing under the crosshair or right next to Ysabael (shelf, drop-off, door, ...)
+
+# world objects
+var drop_nodes := {}
+var drop_pos := {}
+var shelf_tools := {}
+var gates := {}  # n -> {open, body, mesh, label}
+var secrets := {}  # letter -> {open, body, nodes}
+var collect_nodes := {}  # secret room letter -> Node3D of the find
+var tongs_pickup: Node3D
+var seal_glow: MeshInstance3D
+var seal_light: OmniLight3D
+var seal_gems := {}  # area -> MeshInstance3D
+var aim_ring: Node3D
+var ring_mats := {}
+var torches: Array = []
+var monsters: Array = []
+var boss: Node3D
+var boss_body: Node3D
+var boss_stars: Node3D
+var boss_label: Label3D
+var boss_up := false
+var boss_talk := 0.0
+var particles: Array = []
+var particle_mm: MultiMesh
+var labels: Array = []
+var label_next := 0
+var cull_timer := 0.0
+var save_timer := 0.0
+
+# UI
+var ui: Control
+var crosshair: Control
+var mana_label: Label
+var room_label: Label
+var seal_label: Label
+var bag_label: Label
+var bag_bar: ProgressBar
+var bag_fill: StyleBoxFlat
+var bag_shine_label: Label
+var tool_slots := {}
+var hands_label: Label
+var prompt_label: Label
+var hint_label: Label
+var hint_time := 0.0
+var free_hint: Label
+var bubble: PanelContainer
+var bubble_label: Label
+var bubble_time := 0.0
+var intro_open := true
+var shelf_panel: PanelContainer
+var shelf_box: VBoxContainer
+var reset_armed := false
+var minimap: Control
+var map_img: Image
+var map_tex: ImageTexture
+var bigmap_open := false
+
+var _mats := {}
+var m_sphere: SphereMesh
+var m_box: BoxMesh
+var m_cyl: CylinderMesh
+var m_cone: CylinderMesh
+var m_torus: TorusMesh
+
+
+func _ready() -> void:
+	rng.randomize()
+	_load()
+	_make_meshes()
+	_index_map()
+	_build_environment()
+	_build_level()
+	_build_base_camp()
+	_build_decor()
+	_build_gates()
+	_build_secrets()
+	_build_boss()
+	_place_torches()
+	_build_player()
+	_build_effects()
+	_build_ui()
+	_spawn_dirt()
+	_apply_progress()
+	if has_save:
+		_say("Willkommen zurück, Ysabael! Der Dungeon wartet. (Held Nummer %d war zuletzt hier.)\n\n(Klick ins Bild, um weiterzuputzen. M zeigt die große Karte.)" % run, 0.0)
+	else:
+		_say(D.INTRO, 0.0)
+	_update_camera(0.0)
+	_redraw_map()
+
+
+# ---------------------------------------------------------------- input
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and mouse_captured():
+		yaw = wrapf(yaw - event.relative.x * MOUSE_SENS, -PI, PI)
+		pitch = clampf(pitch - event.relative.y * MOUSE_SENS, PITCH_MIN, PITCH_MAX)
+	elif event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				if shelf_panel.visible:
+					return
+				if intro_open:
+					_close_intro()
+				if bigmap_open:
+					bigmap_open = false
+				if not mouse_captured():
+					set_mouse_look(true)
+				clean_held = true
+			MOUSE_BUTTON_WHEEL_UP:
+				_cycle_tool(-1)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				_cycle_tool(1)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		clean_held = false
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_ESCAPE:
+				if shelf_panel.visible:
+					_close_shelf()
+				elif bigmap_open:
+					bigmap_open = false
+				else:
+					set_mouse_look(false)
+			KEY_E, KEY_F:
+				if shelf_panel.visible:
+					_close_shelf()
+				elif aim_use != "":
+					_use(aim_use)
+			KEY_1:
+				_equip("broom")
+			KEY_2:
+				_equip("spray")
+			KEY_3:
+				_equip("tongs")
+			KEY_M, KEY_TAB:
+				bigmap_open = not bigmap_open
+			KEY_R:
+				if all_clean:
+					_next_hero()
+
+
+func mouse_captured() -> bool:
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
+func set_mouse_look(on: bool) -> void:
+	clean_held = false
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+
+
+# ---------------------------------------------------------------- frame loop
+
+func _physics_process(delta: float) -> void:
+	var key := func(k: Key) -> float: return 1.0 if Input.is_physical_key_pressed(k) else 0.0
+	var fwd: float = 0.0
+	var side: float = 0.0
+	if not shelf_panel.visible:
+		fwd = key.call(KEY_W) + key.call(KEY_UP) - key.call(KEY_S) - key.call(KEY_DOWN)
+		side = key.call(KEY_D) - key.call(KEY_A)
+		var turn: float = key.call(KEY_LEFT) - key.call(KEY_RIGHT)
+		yaw = wrapf(yaw + turn * TURN_SPEED * delta, -PI, PI)
+	var forward := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var dir := (forward * fwd + right * side).limit_length(1.0)
+	var speed := PLAYER_SPEED * (1.2 if upgrades["shoes"] else 1.0)
+	player.velocity = Vector3(dir.x, 0, dir.y) * speed
+	player.move_and_slide()
+	player.position.y = 0.0
+	_update_aim()
+
+
+## Ray from the eyes through the crosshair: finds the aimed spot on floor or wall, and usable things.
+func _update_aim() -> void:
+	player.rotation.y = yaw
+	camera.rotation.x = pitch
+	var from := camera.global_position
+	var dir := -camera.global_basis.z
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * maxf(REACH, USE_REACH), 3)
+	q.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	aim_hit = false
+	aim_use = ""
+	if not hit.is_empty():
+		var dist: float = from.distance_to(hit["position"])
+		var collider: Object = hit["collider"]
+		if collider.has_meta("use") and dist <= USE_REACH:
+			aim_use = collider.get_meta("use")
+		elif dist <= REACH:
+			aim_hit = true
+			aim_pos = hit["position"]
+			aim_normal = hit["normal"]
+	# Standing right next to the shelf or a drop-off is enough, even without looking at it exactly.
+	if aim_use == "":
+		var pp := Vector2(player.position.x, player.position.z)
+		for id in drop_pos:
+			if pp.distance_to(drop_pos[id]) < 1.5:
+				aim_use = id
+
+
+func _process(delta: float) -> void:
+	t += delta
+	_update_camera(delta)
+	_update_room()
+	var can_work := clean_held and mouse_captured() and not shelf_panel.visible and tool != "" and aim_hit
+	if DisplayServer.get_name() == "headless":
+		can_work = clean_held and tool != "" and aim_hit
+	if can_work:
+		_use_tool(aim_pos, delta)
+	working = lerpf(working, 1.0 if can_work else 0.0, minf(1.0, delta * 10.0))
+	_animate_hand(delta, can_work)
+	_update_aim_ring()
+	_update_stain_visuals(delta)
+	_update_seal()
+	_update_torches()
+	_update_gate_labels()
+	_update_monsters(delta)
+	_update_boss(delta)
+	_update_particles(delta)
+	_update_labels(delta)
+	_update_ui(delta)
+	minimap.queue_redraw()
+	cull_timer -= delta
+	if cull_timer <= 0.0:
+		cull_timer = 0.4
+		_cull()
+	save_timer += delta
+	if save_timer > 15.0:
+		_save()
+
+
+func _update_camera(delta: float) -> void:
+	var moving := Vector2(player.velocity.x, player.velocity.z).length() > 0.1
+	if moving:
+		walk_phase += delta * 9.0
+	else:
+		walk_phase = lerpf(walk_phase, roundf(walk_phase / PI) * PI, minf(1.0, delta * 10.0))
+	player.rotation.y = yaw
+	camera.rotation.x = pitch
+	camera.position.y = EYE_H + absf(sin(walk_phase)) * 0.04
+
+
+## Notices when Ysabael walks into a room for the first time.
+func _update_room() -> void:
+	var c := _to_cell(player.position)
+	var r: String = cell_room.get(c, "")
+	if r == "" or r == current_room:
+		return
+	current_room = r
+	var room: Dictionary = rooms[r]
+	if not room["visited"]:
+		room["visited"] = true
+		_redraw_map()
+		if D.ROOM_LINES.has(r) and not intro_open:
+			_say(D.ROOM_LINES[r], 8.0)
+
+
+## Hides dirt far away and switches off far torches (keeps the browser version smooth).
+func _cull() -> void:
+	var pp := player.position
+	for s in stains:
+		if not s["done"] and is_instance_valid(s["root"]):
+			s["root"].visible = pp.distance_to(s["center"]) < DRAW_DIST
+	for m in monsters:
+		m["node"].visible = pp.distance_to(m["node"].position) < DRAW_DIST
+
+
+# ---------------------------------------------------------------- cleaning and sorting
+
+func tool_radius() -> float:
+	return BROOM_RADIUS_2 if tool == "broom" and upgrades["broomhead"] else TOOL_RADIUS
+
+
+## Works the tool on every blob of dirt inside the small circle around the aimed spot.
+func _use_tool(at: Vector3, delta: float) -> void:
+	var cleans: String = TOOLS[tool]["cleans"]
+	var rate := 1.3 if tool == "spray" and upgrades["nozzle"] else 1.0
+	var radius := tool_radius()
+	if tool == "spray" and rng.randf() < delta * 40.0:
+		_mist(at)
+	for s in stains.duplicate():
+		if s["done"]:
+			continue
+		var touched: Array = []
+		for b in s["blobs"]:
+			if b["pos"].distance_to(at) <= radius + b["r"] * 0.8:
+				touched.append(b)
+		if touched.is_empty():
+			continue
+		if s["kind"] != cleans:
+			if s["kind"] == "loot" or tool == "tongs":
+				_wrong_tool_hint(s)
+				for b in touched:
+					b["hit"] = 0.15
+			else:
+				_smear(s, touched[0], delta)
+			continue
+		var block := _bag_block_reason(s["kind"])
+		if block != "":
+			_hint(block)
+			for b in touched:
+				b["hit"] = 0.15
+			continue
+		for b in touched:
+			b["hp"] -= rate * delta
+			b["hit"] = 0.12
+			if rng.randf() < delta * 8.0:
+				_spark(b["pos"] + s["normal"] * 0.05, Color(1, 1, 1, 0.9))
+			if b["hp"] <= 0.0:
+				s["blobs"].erase(b)
+				if s["kind"] == "loot":
+					_fly_to_bag(b["node"])
+				else:
+					b["node"].queue_free()
+					_poof(b["pos"] + s["normal"] * 0.05, DIRT[s["kind"]]["color"], 5)
+		if s["blobs"].is_empty():
+			_finish_stain(s)
+
+
+func _wrong_tool_hint(s: Dictionary) -> void:
+	if s["kind"] == "loot":
+		if tools_owned.has("tongs"):
+			_hint("Damit schiebst du den Kram nur herum. Heldenkram sammelst du mit der Greifzange (Taste 3).")
+		else:
+			_hint("Damit schiebst du den Kram nur herum. Du brauchst eine Greifzange. Vielleicht im Wachraum?")
+	else:
+		_hint("Die Greifzange greift ins Leere. Für %s nimm %s." % [DIRT[s["kind"]]["name"], "den Besen" if s["kind"] == "dust" else "das Anti-Schleim-Spray"])
+
+
+## Why the bag can't take this kind of dirt right now ("" = it can).
+func _bag_block_reason(kind: String) -> String:
+	if bag_kind != "" and bag_kind != kind:
+		return "Im Beutel ist schon %s. Ein Beutel fasst nur eine Sorte, also erst %s damit!" % [DIRT[bag_kind]["name"], DIRT[bag_kind]["to_drop"]]
+	if bag_count >= bag_cap():
+		return "Der Beutel ist voll! Ab %s." % DIRT[bag_kind]["to_drop"]
+	return ""
+
+
+## Wrong tool: the dirt only gets smeared around (a new little blob), no progress.
+func _smear(s: Dictionary, b: Dictionary, delta: float) -> void:
+	b["hit"] = 0.15
+	s["smear_cd"] -= delta
+	var right_tool: String = TOOLS[DIRT[s["kind"]]["tool"]]["name"]
+	_hint("Verschmiert! Gegen %s hilft nur der %s." % [DIRT[s["kind"]]["name"], right_tool] if s["kind"] == "dust" else "Verschmiert! Gegen %s hilft nur das %s." % [DIRT[s["kind"]]["name"], right_tool])
+	if s["smear_cd"] > 0.0:
+		return
+	s["smear_cd"] = 0.45
+	s["smeared"] = true
+	if s["smears"] >= MAX_SMEARS:
+		return
+	s["smears"] += 1
+	var local: Vector3 = b["local"]
+	var out := Vector3(local.x, 0, local.z)
+	if out.length() < 0.05:
+		out = Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU)
+	out = out.normalized().rotated(Vector3.UP, rng.randf_range(-0.8, 0.8))
+	var np := Vector3(local.x, 0, local.z) + out * rng.randf_range(0.12, 0.2)
+	if np.length() > 0.62:
+		np = np.normalized() * 0.62
+	_add_blob(s, np, rng.randf_range(0.06, 0.09), rng)
+	_poof(s["root"].to_global(np), _stain_color(s), 4)
+
+
+func _finish_stain(s: Dictionary) -> void:
+	s["done"] = true
+	done_ids[s["id"]] = true
+	bag_kind = s["kind"]
+	bag_count += 1
+	var p: Vector3 = s["center"] + s["normal"] * 0.15
+	if s["kind"] == "loot":
+		bag_shine += 1
+		_float_text(p + Vector3(0, 0.35, 0), s["item"]["name"], Color(1.0, 0.88, 0.5))
+	elif not s.get("smeared", false):
+		bag_shine += 1
+		_float_text(p + Vector3(0, 0.25, 0), "Glanz!", Color(1.0, 0.95, 0.6))
+		for i in 10:
+			_spark(p + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(0, 0.3), rng.randf_range(-0.3, 0.3)), Color(1.0, 0.95, 0.6))
+	else:
+		_float_text(p + Vector3(0, 0.25, 0), "Sauber", Color(0.9, 0.95, 1.0))
+	_poof(p, Color(1, 1, 1, 0.8), 8)
+	s["root"].queue_free()
+	if bag_count >= bag_cap():
+		_hint("Beutel voll! Ab %s." % DIRT[bag_kind]["to_drop"])
+	_check_room(s["room"], true)
+	_check_gates(true)
+	_save()
+
+
+## Loot flies from the floor into Ysabael's bag.
+func _fly_to_bag(node: Node3D) -> void:
+	var gt := node.global_transform
+	node.get_parent().remove_child(node)
+	add_child(node)
+	node.global_transform = gt
+	var target := camera.global_position + camera.global_basis * Vector3(0.25, -0.45, -0.3)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(node, "global_position", target, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "scale", Vector3.ONE * 0.15, 0.28)
+	tw.chain().tween_callback(node.queue_free)
+
+
+func bag_cap() -> int:
+	if upgrades["bag3"]:
+		return BAG_SIZE_3
+	return BAG_SIZE_2 if upgrades["bag"] else BAG_SIZE
+
+
+func stains_left() -> int:
+	var n := 0
+	for s in stains:
+		if not s["done"]:
+			n += 1
+	return n
+
+
+func room_left(letter: String) -> int:
+	var n := 0
+	for s in stains:
+		if s["room"] == letter and not s["done"]:
+			n += 1
+	return n
+
+
+## 0..1: how clean an area is (cleaned stains / all stains in it).
+func area_ratio(area: int) -> float:
+	var total := 0
+	var done := 0
+	for s in stains:
+		if rooms[s["room"]]["area"] == area:
+			total += 1
+			if s["done"]:
+				done += 1
+	return 1.0 if total == 0 else float(done) / float(total)
+
+
+## A room with no dirt left gets its monsters back (and a little bonus, unless we are just loading).
+func _check_room(letter: String, announce: bool) -> void:
+	var room: Dictionary = rooms[letter]
+	if room["clean"] or room_left(letter) > 0:
+		return
+	room["clean"] = true
+	var info: Dictionary = D.ROOMS[letter]
+	var names: Array = []
+	for m in info["monsters"]:
+		for i in m[1]:
+			_spawn_monster(m[0], letter, announce)
+		names.append(D.MONSTER_NAMES[m[0]])
+	if letter == "X":
+		_boss_stand_up(announce)
+	_redraw_map()
+	if not announce:
+		return
+	mana += ROOM_BONUS
+	var who := ""
+	if names.size() == 1:
+		who = " Die %s ziehen wieder ein." % names[0]
+	elif names.size() > 1:
+		who = " %s und %s ziehen wieder ein." % [", ".join(names.slice(0, names.size() - 1)), names[-1]]
+	_say("%s ist blitzblank!%s\n(+%d Mana Raum-Bonus)" % [info["name"], who, ROOM_BONUS], 6.0)
+	if stains_left() == 0:
+		all_clean = true
+		mana += DUNGEON_BONUS
+		_say(D.ALL_CLEAN + "\n(+%d Mana Dungeon-Bonus)" % DUNGEON_BONUS, 0.0)
+
+
+func _check_gates(announce: bool) -> void:
+	for n in gates:
+		var g: Dictionary = gates[n]
+		if g["open"] or area_ratio(n) < D.GATE_OPEN_AT:
+			continue
+		_open_gate(n, announce)
+		if announce:
+			mana += AREA_BONUS
+			_say(D.GATE_LINES[n] + "\n(+%d Mana Bereichs-Bonus)" % AREA_BONUS, 8.0)
+
+
+# ---------------------------------------------------------------- shelf, drop-offs, doors, secrets
+
+func _use(id: String) -> void:
+	if id == "shelf":
+		_open_shelf()
+	elif DROPS.has(id):
+		_deliver(id)
+	elif id.begins_with("gate:"):
+		var n := int(id.substr(5))
+		_hint("Lumina öffnet diese Tür, wenn %s zu %d %% sauber ist (jetzt %d %%)." % [D.AREA_NAMES[n], int(D.GATE_OPEN_AT * 100), int(area_ratio(n) * 100)])
+	elif id.begins_with("secret:"):
+		_open_secret(id.substr(7), true)
+	elif id.begins_with("collect:"):
+		_collect(id.substr(8))
+	elif id == "pickup:tongs":
+		_take_tongs()
+
+
+func _deliver(id: String) -> void:
+	var accepts: Array = DROPS[id]["accepts"]
+	if bag_count == 0:
+		_hint("Dein Beutel ist noch leer. Hier kommt %s rein." % " und ".join(accepts.map(func(k): return DIRT[k]["name"])))
+		return
+	if not accepts.has(bag_kind):
+		_say("Huch, das ist doch das %s! %s gehört %s." % [DROPS[id]["name"], DIRT[bag_kind]["name"], DIRT[bag_kind]["to_drop"]] if id != "chute" and id != "chest" else "Huch, das ist doch die %s! %s gehört %s." % [DROPS[id]["name"], DIRT[bag_kind]["name"], DIRT[bag_kind]["to_drop"]], 5.0)
+		return
+	var full := bag_count >= bag_cap()
+	var gain := bag_count * MANA_PER_UNIT + bag_shine * SHINE_BONUS + (FULL_BAG_BONUS if full else 0)
+	mana += gain
+	var p: Vector3 = drop_nodes[id].global_position + Vector3(0, 1.2, 0)
+	_float_text(p + Vector3(0, 0.4, 0), "+%d Mana" % gain, Color(0.7, 0.9, 1.0), 1.4)
+	_poof(p, DIRT[bag_kind]["color"], 22)
+	for i in 14:
+		_spark(p + Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, 0.6), rng.randf_range(-0.4, 0.4)), Color(0.7, 0.9, 1.0))
+	# "Plopp": the drop-off squashes and bounces back
+	var node: Node3D = drop_nodes[id]
+	var tw := create_tween()
+	tw.tween_property(node, "scale", Vector3(1.15, 0.8, 1.15), 0.08)
+	tw.tween_property(node, "scale", Vector3(0.95, 1.1, 0.95), 0.1)
+	tw.tween_property(node, "scale", Vector3.ONE, 0.15)
+	var detail := "%d × %s" % [bag_count, DIRT[bag_kind]["name"]]
+	if bag_shine > 0:
+		detail += ", %d × Glanz" % bag_shine
+	if full:
+		detail += ", voller Beutel"
+	var lines: Array = D.DELIVER_LINES[bag_kind]
+	if not (all_clean and stains_left() == 0 and bubble_time <= 0.0 and bubble.visible):
+		_say("%s\n(+%d Mana: %s)" % [lines[rng.randi() % lines.size()], gain, detail], 6.0)
+	bag_kind = ""
+	bag_count = 0
+	bag_shine = 0
+	_save()
+
+
+func _equip(id: String) -> void:
+	if not tools_owned.has(id):
+		if id == "tongs":
+			_hint("Eine Greifzange hast du noch nicht. Lumina meint, im Wachraum hängt eine.")
+		else:
+			_hint("Den %s musst du erst am Putzregal holen." % TOOLS[id]["name"] if id == "broom" else "Das %s musst du erst am Putzregal holen." % TOOLS[id]["name"])
+		return
+	tool = id
+	for k in tool_models:
+		tool_models[k].visible = k == tool
+
+
+func _cycle_tool(step: int) -> void:
+	if tools_owned.size() < 2:
+		return
+	var i := TOOL_ORDER.find(tool)
+	for n in TOOL_ORDER.size():
+		i = posmod(i + step, TOOL_ORDER.size())
+		if tools_owned.has(TOOL_ORDER[i]):
+			_equip(TOOL_ORDER[i])
+			return
+
+
+func _take_tool(id: String) -> void:
+	if not tools_owned.has(id):
+		tools_owned.append(id)
+		shelf_tools[id].visible = false
+	_equip(id)
+	_fill_shelf()
+	_save()
+
+
+func _take_tongs() -> void:
+	if tools_owned.has("tongs"):
+		return
+	tools_owned.append("tongs")
+	tongs_pickup.visible = false
+	for c in tongs_pickup.get_children():
+		if c is StaticBody3D:
+			c.queue_free()
+	_equip("tongs")
+	_say("Die Greifzange! Damit sammelst du Heldenkram ein: leere Tränke, alte Rüstungen, Selfie-Stäbe... Alles kommt in die Schatztruhe in der Schatzkammer. (Taste 3)", 8.0)
+	_save()
+
+
+func _buy(id: String) -> void:
+	for u in D.UPGRADES:
+		if u["id"] == id and not upgrades[id] and mana >= u["cost"] and (not u.has("needs") or upgrades[u["needs"]]):
+			mana -= u["cost"]
+			upgrades[id] = true
+			if id == "portal":
+				_build_portal()
+				_say("Ich habe dir ein Abgabe-Portal an die Kreuzung gezaubert. Staub und Schleim kannst du jetzt auch dort abgeben!", 6.0)
+			_save()
+	_fill_shelf()
+
+
+func _open_shelf() -> void:
+	reset_armed = false
+	_fill_shelf()
+	shelf_panel.visible = true
+	set_mouse_look(false)
+
+
+func _close_shelf() -> void:
+	shelf_panel.visible = false
+	set_mouse_look(true)
+
+
+func _fill_shelf() -> void:
+	for c in shelf_box.get_children():
+		c.queue_free()
+	var title := Label.new()
+	title.text = "Putzregal"
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.98, 0.78, 0.92))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shelf_box.add_child(title)
+	_shelf_heading("Werkzeug")
+	for id in TOOL_ORDER:
+		var b := _shelf_button()
+		var what: String = TOOLS[id]["what"]
+		var key := TOOL_ORDER.find(id) + 1
+		if tools_owned.has(id):
+			b.text = "%s  (hast du schon)\nfür %s · Taste %d" % [TOOLS[id]["name"], what, key]
+			b.pressed.connect(_equip.bind(id))
+		elif id == "tongs":
+			b.text = "%s  (nicht im Regal)\nLumina sagt, im Wachraum hängt eine." % TOOLS[id]["name"]
+			b.disabled = true
+		else:
+			b.text = "%s nehmen\nfür %s · Taste %d" % [TOOLS[id]["name"], what, key]
+			b.pressed.connect(_take_tool.bind(id))
+		shelf_box.add_child(b)
+	_shelf_heading("Verbesserungen  ·  du hast %d Mana" % mana)
+	for u in D.UPGRADES:
+		var b := _shelf_button()
+		if upgrades[u["id"]]:
+			b.text = "%s  (gekauft)\n%s" % [u["name"], u["desc"]]
+			b.disabled = true
+		elif u.has("needs") and not upgrades[u["needs"]]:
+			b.text = "%s  ·  %d Mana\nerst %s kaufen" % [u["name"], u["cost"], _upgrade_name(u["needs"])]
+			b.disabled = true
+		else:
+			b.text = "%s  ·  %d Mana\n%s" % [u["name"], u["cost"], u["desc"]]
+			b.disabled = mana < u["cost"]
+			b.pressed.connect(_buy.bind(u["id"]))
+		shelf_box.add_child(b)
+	_shelf_heading("Sammelalbum  ·  %d von %d" % [album.size(), D.COLLECTIBLES.size()])
+	for letter in D.COLLECTIBLES:
+		var c: Dictionary = D.COLLECTIBLES[letter]
+		var l := Label.new()
+		l.text = ("•  " + c["name"]) if album.has(c["id"]) else "•  ???  (irgendwo versteckt)"
+		l.add_theme_font_size_override("font_size", 14)
+		l.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6) if album.has(c["id"]) else Color(0.6, 0.56, 0.68))
+		shelf_box.add_child(l)
+	var close := _shelf_button()
+	close.text = "Zurück an die Arbeit  (E)"
+	close.custom_minimum_size.y = 44
+	close.pressed.connect(_close_shelf)
+	shelf_box.add_child(close)
+	var old := _small_button("Zum alten 3D-Prototyp wechseln")
+	old.pressed.connect(func(): get_tree().change_scene_to_file(OLD_PROTOTYPE))
+	shelf_box.add_child(old)
+	var reset := _small_button("Wirklich ALLES zurücksetzen? Nochmal klicken." if reset_armed else "Spielstand zurücksetzen")
+	reset.pressed.connect(_reset_pressed)
+	shelf_box.add_child(reset)
+
+
+func _upgrade_name(id: String) -> String:
+	for u in D.UPGRADES:
+		if u["id"] == id:
+			return u["name"]
+	return id
+
+
+func _reset_pressed() -> void:
+	if not reset_armed:
+		reset_armed = true
+		_fill_shelf()
+		return
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	set_mouse_look(false)
+	get_tree().reload_current_scene()
+
+
+func _shelf_heading(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_color_override("font_color", Color(0.78, 0.74, 0.86))
+	shelf_box.add_child(l)
+
+
+func _shelf_button() -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(400, 54)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 15)
+	return b
+
+
+func _small_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_color_override("font_color", Color(0.7, 0.66, 0.78))
+	return b
+
+
+func _open_gate(n: int, animate: bool) -> void:
+	var g: Dictionary = gates[n]
+	g["open"] = true
+	if is_instance_valid(g["body"]):
+		g["body"].queue_free()
+	g["label"].visible = false
+	var mesh: MeshInstance3D = g["mesh"]
+	if animate:
+		var p := mesh.global_position
+		for i in 30:
+			_spark(p + Vector3(rng.randf_range(-1.4, 1.4), rng.randf_range(-1.2, 1.2), rng.randf_range(-0.2, 0.2)), Color(0.85, 0.6, 1.0))
+		var tw := create_tween()
+		tw.tween_property(mesh, "scale", Vector3(1, 0.02, 1), 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		tw.tween_callback(mesh.hide)
+	else:
+		mesh.hide()
+	_redraw_map()
+
+
+func _open_secret(letter: String, animate: bool) -> void:
+	var sc: Dictionary = secrets[letter]
+	if sc["open"]:
+		return
+	sc["open"] = true
+	if is_instance_valid(sc["body"]):
+		sc["body"].queue_free()
+	for node: Node3D in sc["nodes"]:
+		if animate:
+			var tw := create_tween()
+			tw.tween_property(node, "position:y", -float(node.get_meta("h")) / 2.0 - 0.1, 1.4).set_trans(Tween.TRANS_SINE)
+			tw.tween_callback(node.hide)
+			for i in 26:
+				_poof(node.global_position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-1.2, 0.6), rng.randf_range(-0.5, 0.5)), Color(0.6, 0.55, 0.6), 1)
+		else:
+			node.hide()
+	if animate:
+		_float_text(sc["nodes"][0].global_position + Vector3(0, 0.6, 0), "Geheimgang!", Color(1.0, 0.85, 0.5), 1.4)
+		_say(D.SECRET_LINES[letter], 7.0)
+		_save()
+	_redraw_map()
+
+
+func _collect(letter: String) -> void:
+	var c: Dictionary = D.COLLECTIBLES[letter]
+	if album.has(c["id"]):
+		return
+	album.append(c["id"])
+	var node: Node3D = collect_nodes[letter]
+	for i in 24:
+		_spark(node.global_position + Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, 0.8), rng.randf_range(-0.4, 0.4)), Color(1.0, 0.9, 0.5))
+	_float_text(node.global_position + Vector3(0, 0.6, 0), c["name"], Color(1.0, 0.88, 0.5), 1.2)
+	node.queue_free()
+	_say(c["line"], 9.0)
+	_save()
+
+
+# ---------------------------------------------------------------- dirt
+
+## Puts all dirt into the dungeon. The same seed always gives the same dirt, so a saved game only needs the ids
+## of the cleaned stains.
+func _spawn_dirt() -> void:
+	for s in stains:
+		if is_instance_valid(s["root"]):
+			s["root"].queue_free()
+	stains.clear()
+	gen.seed = dirt_seed
+	for letter in D.ROOM_ORDER:
+		var info: Dictionary = D.ROOMS[letter]
+		var dirt: Dictionary = info["dirt"]
+		var inner: Array = rooms[letter]["inner"]
+		var placed: Array = []
+		var kinds: Array = []
+		for k in ["dust", "slime", "loot"]:
+			for i in dirt.get(k, 0):
+				kinds.append(k)
+		for kind in kinds:
+			var p := Vector3.ZERO
+			for tries in 40:
+				var c: Vector2i = inner[gen.randi() % inner.size()]
+				p = _cell_center(c) + Vector3(gen.randf_range(-0.35, 0.35), 0, gen.randf_range(-0.35, 0.35))
+				var ok := not _is_blocked(p, 0.7)
+				for q in placed:
+					if p.distance_to(q) < (0.9 if kind == "loot" else 1.2):
+						ok = false
+				if ok:
+					break
+			placed.append(p)
+			if kind == "loot":
+				_add_loot(letter, p, Vector3.UP, D.LOOT[gen.randi() % D.LOOT.size()])
+			else:
+				var looks: Array = info["dust_look"]
+				_add_stain(kind, letter, p, Vector3.UP, looks[gen.randi() % looks.size()])
+		# Slime sticks to the walls (and Rüstella's swords stick in them), so Ysabael has to look up and around.
+		var faces: Array = _wall_faces(letter)
+		var tall: bool = info["h"] > 4.0
+		for i in dirt.get("wall", 0) + dirt.get("wall_loot", 0):
+			if faces.is_empty():
+				break
+			var f: Array = faces.pop_at(gen.randi() % faces.size())
+			var c: Vector2i = f[0]
+			var d: Vector2i = f[1]
+			var side := Vector3(-d.y, 0, d.x)
+			var p := _cell_center(c) + Vector3(d.x, 0, d.y) * 0.5 + side * gen.randf_range(-0.2, 0.2)
+			p.y = gen.randf_range(0.7, 2.8 if tall else 1.9)
+			var normal := Vector3(-d.x, 0, -d.y)
+			if i < dirt.get("wall", 0):
+				_add_stain("slime", letter, p, normal, "")
+			else:
+				_add_loot(letter, p, normal, {"id": "schwert_wand", "name": "Schwert in der Wand"})
+	for s in stains:
+		if done_ids.has(s["id"]):
+			s["done"] = true
+			s["root"].queue_free()
+
+
+## Wall spots facing into a room: [cell, direction to the wall]. Only straight wall pieces (no corners or doors).
+func _wall_faces(letter: String) -> Array:
+	var faces: Array = []
+	for c: Vector2i in rooms[letter]["cells"]:
+		if _ch(c) != letter:
+			continue
+		for d: Vector2i in DIRS:
+			if _ch(c + d) != " ":
+				continue
+			var side := Vector2i(-d.y, d.x)
+			if _ch(c + d + side) == " " and _ch(c + d - side) == " " and D.ROOMS.has(_ch(c + side)) and D.ROOMS.has(_ch(c - side)):
+				if not _is_blocked(_cell_center(c) + Vector3(d.x, 0, d.y) * 0.5, 0.6):
+					faces.append([c, d])
+	return faces
+
+
+func _stain_color(s: Dictionary) -> Color:
+	if s["kind"] == "dust" and D.DUST_LOOKS.has(s.get("look", "")):
+		return D.DUST_LOOKS[s["look"]]["a"].lerp(Color.WHITE, 0.3)
+	return DIRT[s["kind"]]["color"]
+
+
+func _new_stain(kind: String, letter: String, center: Vector3, normal: Vector3) -> Dictionary:
+	var root := Node3D.new()
+	root.basis = _basis_for(normal)
+	root.position = center + normal * 0.005
+	add_child(root)
+	var s := {"id": stains.size(), "kind": kind, "room": letter, "center": center, "normal": normal, "root": root, "blobs": [], "smears": 0, "smear_cd": 0.0, "done": false, "smeared": false, "look": "", "item": {}}
+	stains.append(s)
+	return s
+
+
+func _add_stain(kind: String, letter: String, center: Vector3, normal: Vector3, look: String) -> void:
+	var s := _new_stain(kind, letter, center, normal)
+	s["look"] = look if kind == "dust" else ""
+	var big := gen.randf_range(0.16, 0.21) if kind == "dust" else gen.randf_range(0.19, 0.25)
+	_add_blob(s, Vector3.ZERO, big, gen)
+	var n := gen.randi_range(4, 6) if kind == "dust" else gen.randi_range(5, 7)
+	var a0 := gen.randf() * TAU
+	for i in n:
+		var a := a0 + i * TAU / n + gen.randf_range(-0.3, 0.3)
+		var d := gen.randf_range(0.17, 0.4)
+		_add_blob(s, Vector3(cos(a) * d, 0, sin(a) * d), gen.randf_range(0.06, 0.11) if kind == "dust" else gen.randf_range(0.07, 0.13), gen)
+
+
+func _add_blob(s: Dictionary, local: Vector3, r: float, rr: RandomNumberGenerator) -> void:
+	var root: Node3D = s["root"]
+	var node := Node3D.new()
+	node.position = local
+	node.rotation.y = rr.randf() * TAU
+	root.add_child(node)
+	if s["kind"] == "dust":
+		var look: Dictionary = D.DUST_LOOKS.get(s["look"], D.DUST_LOOKS["staub"])
+		var col: Color = look["a"].lerp(look["b"], rr.randf())
+		var flags := "glow" if s["look"] == "glitzer" and rr.randf() < 0.4 else ""
+		_part(node, m_sphere, col, Vector3(0, r * 0.2, 0), Vector3(r * 2.0, r * 0.9, r * 2.0), Vector3.ZERO, flags)
+		if r > 0.08 and look["rock"]:
+			_part(node, m_box, Color(0.5, 0.5, 0.52), Vector3(r * 0.3, r * 0.45, -r * 0.2), Vector3.ONE * r * 0.7, Vector3(0.4, 0.7, 0.2))
+		elif r > 0.08 and s["look"] == "kuchen":
+			_part(node, m_sphere, Color(0.95, 0.25, 0.35), Vector3(r * 0.3, r * 0.5, -r * 0.2), Vector3.ONE * r * 0.55)
+	else:
+		var col := Color(0.42, 0.88, 0.38, 0.82).lerp(Color(0.6, 0.98, 0.5, 0.82), rr.randf())
+		_part(node, m_sphere, col, Vector3.ZERO, Vector3(r * 2.0, r * 0.55, r * 2.0), Vector3.ZERO, "slime", false)
+		if r > 0.15:
+			_part(node, m_sphere, Color(0.9, 1.0, 0.85, 0.7), Vector3(-r * 0.3, r * 0.2, -r * 0.25), Vector3(r * 0.4, r * 0.15, r * 0.3), Vector3.ZERO, "glow", false)
+	var hp: float = DIRT[s["kind"]]["hp"] * (1.6 if r > 0.15 else 1.0)
+	s["blobs"].append({"pos": root.to_global(local), "local": local, "r": r, "hp": hp, "max_hp": hp, "node": node, "hit": 0.0, "grow": 0.0})
+
+
+## A single thing the hero left behind. It is one "blob" that the Greifzange picks up.
+func _add_loot(letter: String, center: Vector3, normal: Vector3, item: Dictionary) -> void:
+	var s := _new_stain("loot", letter, center, normal)
+	s["item"] = item
+	var node := Node3D.new()
+	node.rotation.y = gen.randf() * TAU
+	s["root"].add_child(node)
+	_loot_model(node, item["id"])
+	var hp: float = DIRT["loot"]["hp"]
+	var p := center + normal * 0.1
+	s["blobs"].append({"pos": p, "local": Vector3.ZERO, "r": 0.25, "hp": hp, "max_hp": hp, "node": node, "hit": 0.0, "grow": 0.0})
+
+
+func _loot_model(n: Node3D, id: String) -> void:
+	var steel := Color(0.78, 0.78, 0.84)
+	match id:
+		"flasche":
+			var b := Node3D.new()
+			b.rotation = Vector3(0, 0, PI / 2)
+			b.position = Vector3(0, 0.07, 0)
+			n.add_child(b)
+			_part(b, m_cyl, Color(0.45, 0.6, 1.0, 0.7), Vector3.ZERO, Vector3(0.13, 0.2, 0.13), Vector3.ZERO, "slime", false)
+			_part(b, m_cyl, Color(0.45, 0.6, 1.0, 0.7), Vector3(0, 0.14, 0), Vector3(0.05, 0.1, 0.05), Vector3.ZERO, "slime", false)
+			_part(b, m_cyl, Color(0.6, 0.42, 0.25), Vector3(0, 0.2, 0), Vector3(0.055, 0.04, 0.055))
+		"helm":
+			_part(n, m_sphere, steel, Vector3(0, 0.08, 0), Vector3(0.32, 0.28, 0.34), Vector3(0.3, 0, 0.2), "metal")
+			_part(n, m_box, Color(0.85, 0.15, 0.2), Vector3(0, 0.25, 0), Vector3(0.05, 0.12, 0.26), Vector3(0.3, 0, 0.2))
+			_part(n, m_box, Color(0.2, 0.2, 0.25), Vector3(0, 0.1, 0.16), Vector3(0.2, 0.03, 0.02), Vector3(0.3, 0, 0.2))
+		"schild":
+			_part(n, m_cyl, Color(0.75, 0.18, 0.22), Vector3(0, 0.04, 0), Vector3(0.48, 0.05, 0.48), Vector3(0.12, 0, 0.08))
+			_part(n, m_torus, Color(0.95, 0.78, 0.35), Vector3(0, 0.06, 0), Vector3(0.24, 0.3, 0.24), Vector3(0.12, 0, 0.08), "metal")
+			_part(n, m_sphere, Color(0.95, 0.78, 0.35), Vector3(0, 0.09, 0), Vector3(0.1, 0.06, 0.1), Vector3.ZERO, "metal")
+		"schwert":
+			_part(n, m_box, steel, Vector3(0, 0.03, -0.12), Vector3(0.07, 0.02, 0.36), Vector3.ZERO, "metal")
+			_part(n, m_box, steel, Vector3(0.08, 0.02, -0.42), Vector3(0.07, 0.02, 0.16), Vector3(0, 0.5, 0), "metal")
+			_part(n, m_box, Color(0.95, 0.78, 0.35), Vector3(0, 0.035, 0.08), Vector3(0.24, 0.04, 0.04), Vector3.ZERO, "metal")
+			_part(n, m_cyl, Color(0.4, 0.22, 0.12), Vector3(0, 0.035, 0.18), Vector3(0.04, 0.18, 0.04), Vector3(PI / 2, 0, 0))
+		"kuchen":
+			_part(n, m_box, Color(1.0, 0.75, 0.85), Vector3(0, 0.07, 0), Vector3(0.32, 0.14, 0.32))
+			_part(n, m_box, Color(1.0, 0.82, 0.9), Vector3(0, 0.2, -0.2), Vector3(0.32, 0.02, 0.32), Vector3(-1.1, 0, 0))
+			_part(n, m_box, Color(0.95, 0.3, 0.4), Vector3(0, 0.15, 0), Vector3(0.12, 0.01, 0.33))
+			_part(n, m_sphere, Color(0.95, 0.25, 0.35), Vector3(0.05, 0.15, 0.05), Vector3(0.06, 0.05, 0.06))
+		"selfie":
+			_part(n, m_cyl, Color(0.15, 0.15, 0.18), Vector3(0, 0.025, 0), Vector3(0.025, 0.6, 0.025), Vector3(PI / 2, 0, 0))
+			_part(n, m_box, Color(0.2, 0.2, 0.25), Vector3(0, 0.03, -0.32), Vector3(0.09, 0.02, 0.16))
+			_part(n, m_box, Color(0.55, 0.8, 1.0), Vector3(0, 0.042, -0.32), Vector3(0.075, 0.005, 0.14), Vector3.ZERO, "glow")
+		"schwert_wand":
+			# Rüstella's sword stuck in the wall: the root's y axis points out of the wall.
+			_part(n, m_box, steel, Vector3(0, 0.25, 0), Vector3(0.07, 0.5, 0.02), Vector3.ZERO, "metal")
+			_part(n, m_box, Color(0.95, 0.78, 0.35), Vector3(0, 0.5, 0), Vector3(0.26, 0.04, 0.05), Vector3.ZERO, "metal")
+			_part(n, m_cyl, Color(0.55, 0.1, 0.15), Vector3(0, 0.62, 0), Vector3(0.045, 0.2, 0.045))
+			_part(n, m_sphere, Color(0.95, 0.78, 0.35), Vector3(0, 0.73, 0), Vector3(0.06, 0.06, 0.06), Vector3.ZERO, "metal")
+			for i in 3:
+				_part(n, m_box, Color(0.18, 0.14, 0.2), Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15)), Vector3(0.02, 0.01, 0.2), Vector3(0, rng.randf() * PI, 0), "", false)
+
+
+func _basis_for(n: Vector3) -> Basis:
+	var y := n.normalized()
+	var x := Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var z := x.cross(y).normalized()
+	x = y.cross(z).normalized()
+	return Basis(x, y, z)
+
+
+func _update_stain_visuals(delta: float) -> void:
+	for s in stains:
+		if s["done"] or not s["root"].visible:
+			continue
+		for b in s["blobs"]:
+			if b["hit"] <= 0.0 and b["grow"] >= 1.0 and b["hp"] >= b["max_hp"]:
+				continue
+			b["hit"] = maxf(0.0, b["hit"] - delta)
+			b["grow"] = minf(1.0, b["grow"] + delta * 4.0)
+			var k: float = clampf(b["hp"] / b["max_hp"], 0.0, 1.0)
+			var node: Node3D = b["node"]
+			var wob := 0.0
+			if b["hit"] > 0.0:
+				wob = sin(t * 60.0 + b["r"] * 50.0) * 0.08
+			if s["kind"] == "loot":
+				# The tongs wiggle the thing loose and lift it a little.
+				node.scale = Vector3(1.0 + wob, 1.0 - wob, 1.0 + wob)
+				node.position.y = (1.0 - k) * 0.15
+				continue
+			var sc: float = (0.3 + 0.7 * k) * (0.3 + 0.7 * b["grow"])
+			node.scale = Vector3(sc + wob, sc - wob, sc + wob)
+
+
+# ---------------------------------------------------------------- monsters and the boss
+
+func _spawn_monster(kind: String, letter: String, announce: bool) -> void:
+	var inner: Array = rooms[letter]["inner"]
+	var c: Vector2i = inner[rng.randi() % inner.size()]
+	var node := Node3D.new()
+	node.position = _cell_center(c)
+	add_child(node)
+	var body := Node3D.new()
+	node.add_child(body)
+	var eye_y := 0.3
+	var eye_z := 0.28
+	match kind:
+		"slime":
+			_part(body, m_sphere, Color(0.45, 0.92, 0.45, 0.85), Vector3(0, 0.25, 0), Vector3(0.62, 0.5, 0.62), Vector3.ZERO, "slime", false)
+			_part(body, m_sphere, Color(0.9, 1.0, 0.9, 0.7), Vector3(-0.13, 0.4, 0.12), Vector3(0.14, 0.08, 0.1), Vector3.ZERO, "glow", false)
+		"golem":
+			var stone := Color(0.55, 0.52, 0.5)
+			_part(body, m_box, stone, Vector3(0, 0.45, 0), Vector3(0.6, 0.55, 0.45), Vector3.ZERO)
+			_part(body, m_box, stone.lightened(0.1), Vector3(0, 0.88, 0), Vector3(0.4, 0.32, 0.36))
+			for sx in [-0.4, 0.4]:
+				_part(body, m_box, stone.darkened(0.1), Vector3(sx, 0.45, 0), Vector3(0.18, 0.5, 0.2))
+			for sx in [-0.16, 0.16]:
+				_part(body, m_box, stone.darkened(0.15), Vector3(sx, 0.1, 0), Vector3(0.2, 0.2, 0.25))
+			eye_y = 0.9
+			eye_z = 0.19
+		"bat":
+			_part(body, m_sphere, Color(0.45, 0.3, 0.6), Vector3(0, 0, 0), Vector3(0.3, 0.28, 0.28))
+			for sx in [-1.0, 1.0]:
+				var wing := Node3D.new()
+				wing.position = Vector3(sx * 0.12, 0.02, 0)
+				wing.set_meta("side", sx)
+				body.add_child(wing)
+				_part(wing, m_box, Color(0.35, 0.22, 0.5), Vector3(sx * 0.2, 0, 0), Vector3(0.38, 0.02, 0.22))
+			for sx in [-0.08, 0.08]:
+				_part(body, m_cone, Color(0.45, 0.3, 0.6), Vector3(sx, 0.16, 0), Vector3(0.07, 0.1, 0.07))
+			eye_y = 0.03
+			eye_z = 0.13
+		"mimic":
+			var wood := Color(0.55, 0.34, 0.18)
+			_part(body, m_box, wood, Vector3(0, 0.22, 0), Vector3(0.7, 0.42, 0.48))
+			_part(body, m_box, wood.lightened(0.08), Vector3(0, 0.5, -0.05), Vector3(0.72, 0.14, 0.5), Vector3(-0.35, 0, 0))
+			_part(body, m_box, Color(0.95, 0.78, 0.35), Vector3(0, 0.22, 0.245), Vector3(0.1, 0.12, 0.02), Vector3.ZERO, "metal")
+			for i in 5:
+				_part(body, m_cone, Color(1, 1, 0.95), Vector3(-0.24 + i * 0.12, 0.42, 0.2), Vector3(0.06, 0.08, 0.06), Vector3(PI, 0, 0))
+			_part(body, m_box, Color(0.9, 0.35, 0.45), Vector3(0, 0.44, 0.12), Vector3(0.25, 0.03, 0.2))
+			eye_y = 0.58
+			eye_z = 0.15
+	for sx in [-0.09, 0.09]:
+		_part(body, m_sphere, Color(0.08, 0.06, 0.1), Vector3(sx, eye_y, eye_z), Vector3(0.07, 0.09, 0.05), Vector3.ZERO, "", false)
+		_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.015, eye_y + 0.025, eye_z + 0.02), Vector3(0.025, 0.025, 0.02), Vector3.ZERO, "glow", false)
+	var m := {"node": node, "body": body, "kind": kind, "room": letter, "target": Vector3(node.position), "wait": rng.randf_range(0.5, 3.0), "phase": rng.randf() * TAU}
+	monsters.append(m)
+	if announce:
+		body.scale = Vector3.ONE * 0.05
+		create_tween().tween_property(body, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_poof(node.position + Vector3(0, 0.4, 0), Color(0.85, 0.7, 1.0), 14)
+
+
+func _update_monsters(delta: float) -> void:
+	for m in monsters:
+		var node: Node3D = m["node"]
+		if not node.visible:
+			continue
+		var body: Node3D = m["body"]
+		m["phase"] += delta
+		var ph: float = m["phase"]
+		var to: Vector3 = m["target"] - node.position
+		to.y = 0
+		var moving := false
+		if to.length() > 0.1:
+			moving = true
+			var speed := 1.1 if m["kind"] == "bat" else 0.6
+			node.position += to.normalized() * minf(speed * delta, to.length())
+			node.rotation.y = lerp_angle(node.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 5.0))
+		else:
+			m["wait"] -= delta
+			if m["wait"] <= 0.0:
+				m["wait"] = rng.randf_range(1.5, 5.0)
+				var inner: Array = rooms[m["room"]]["inner"]
+				m["target"] = _cell_center(inner[rng.randi() % inner.size()]) + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
+			# idle: look around a little
+			node.rotation.y += sin(ph * 0.7) * delta * 0.3
+		match m["kind"]:
+			"slime":
+				var hop := absf(sin(ph * (6.0 if moving else 2.5)))
+				body.position.y = hop * (0.18 if moving else 0.05)
+				body.scale = Vector3(1.0 + (1.0 - hop) * 0.12, 1.0 - (1.0 - hop) * 0.12, 1.0 + (1.0 - hop) * 0.12) * body.scale.x if body.scale.x < 0.99 else Vector3(1.0 + (1.0 - hop) * 0.12, 1.0 - (1.0 - hop) * 0.12, 1.0 + (1.0 - hop) * 0.12)
+			"golem":
+				body.rotation.z = sin(ph * 4.0) * (0.08 if moving else 0.02)
+			"bat":
+				body.position.y = 2.0 + sin(ph * 2.0) * 0.15
+				for w in body.get_children():
+					if w.has_meta("side"):
+						w.rotation.z = sin(ph * 18.0) * 0.6 * w.get_meta("side")
+			"mimic":
+				body.position.y = maxf(0.0, sin(ph * 1.3)) * 0.12 if moving else 0.0
+
+
+## King Wabbel, the boss slime: flattened by Rüstella, back on his feet once the boss room is clean.
+func _build_boss() -> void:
+	boss = Node3D.new()
+	boss.position = _room_center("X") + Vector3(0, 0, 0.5)
+	add_child(boss)
+	boss_body = Node3D.new()
+	boss.add_child(boss_body)
+	_part(boss_body, m_sphere, Color(0.4, 0.85, 0.5, 0.88), Vector3(0, 1.0, 0), Vector3(3.0, 2.1, 3.0), Vector3.ZERO, "slime", false)
+	_part(boss_body, m_sphere, Color(0.92, 1.0, 0.92, 0.7), Vector3(-0.6, 1.6, 0.7), Vector3(0.6, 0.3, 0.4), Vector3.ZERO, "glow", false)
+	for sx in [-0.45, 0.45]:
+		_part(boss_body, m_sphere, Color(0.08, 0.06, 0.1), Vector3(sx, 1.35, 1.38), Vector3(0.28, 0.38, 0.12), Vector3.ZERO, "", false)
+		_part(boss_body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.06, 1.45, 1.44), Vector3(0.1, 0.1, 0.05), Vector3.ZERO, "glow", false)
+	_part(boss_body, m_box, Color(0.95, 0.4, 0.5), Vector3(0, 0.95, 1.43), Vector3(0.5, 0.06, 0.05))
+	# crown and a plaster on the head
+	var crown := Color(1.0, 0.8, 0.3)
+	_part(boss_body, m_cyl, crown, Vector3(0, 2.15, 0), Vector3(0.9, 0.3, 0.9), Vector3.ZERO, "metal")
+	for i in 5:
+		var a := i * TAU / 5.0
+		_part(boss_body, m_cone, crown, Vector3(cos(a) * 0.38, 2.42, sin(a) * 0.38), Vector3(0.16, 0.3, 0.16), Vector3.ZERO, "metal")
+	_part(boss_body, m_box, Color(1.0, 0.92, 0.8), Vector3(0.55, 1.85, 0.6), Vector3(0.5, 0.04, 0.14), Vector3(0.5, 0.6, 0.3))
+	_part(boss_body, m_box, Color(1.0, 0.92, 0.8), Vector3(0.55, 1.85, 0.6), Vector3(0.14, 0.04, 0.5), Vector3(0.5, 0.6, 0.3))
+	# dizzy stars while he is knocked out
+	boss_stars = Node3D.new()
+	boss_stars.position = Vector3(0, 1.4, 0)
+	boss.add_child(boss_stars)
+	for i in 4:
+		var a := i * TAU / 4.0
+		_part(boss_stars, m_sphere, Color(1.0, 0.95, 0.4), Vector3(cos(a) * 1.0, 0, sin(a) * 1.0), Vector3(0.14, 0.14, 0.14), Vector3.ZERO, "glow", false)
+	boss_label = Label3D.new()
+	boss_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	boss_label.position = Vector3(0, 3.4, 0)
+	boss_label.font_size = 40
+	boss_label.outline_size = 12
+	boss_label.pixel_size = 0.006
+	boss_label.modulate = Color(0.8, 1.0, 0.8)
+	boss_label.outline_modulate = Color(0.1, 0.05, 0.15)
+	boss_label.text = "König Wabbel\n*ächz*"
+	boss.add_child(boss_label)
+	_collider(boss.position + Vector3(0, 1.0, 0), Vector3(2.6, 2.0, 2.6))
+	blocked.append(Vector3(boss.position.x, boss.position.z, 2.2))
+	boss_body.scale = Vector3(1.15, 0.38, 1.15)
+
+
+func _boss_stand_up(announce: bool) -> void:
+	boss_up = true
+	boss_stars.visible = false
+	boss_label.text = "König Wabbel"
+	if announce:
+		var tw := create_tween()
+		tw.tween_property(boss_body, "scale", Vector3(0.9, 1.2, 0.9), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(boss_body, "scale", Vector3.ONE, 0.3)
+		_poof(boss.position + Vector3(0, 1.5, 0), Color(0.6, 1.0, 0.6), 30)
+		boss_label.text = "König Wabbel:\nDanke! Jetzt fühl ich mich\nwieder richtig bossig!"
+		boss_talk = 7.0
+	else:
+		boss_body.scale = Vector3.ONE
+
+
+func _boss_knock_out() -> void:
+	boss_up = false
+	boss_stars.visible = true
+	boss_label.text = "König Wabbel\n*ächz*"
+	boss_body.scale = Vector3(1.15, 0.38, 1.15)
+
+
+func _update_boss(delta: float) -> void:
+	if boss_up:
+		var k := sin(t * 1.6)
+		if boss_body.scale.y > 0.95:
+			boss_body.scale = Vector3(1.0 - k * 0.03, 1.0 + k * 0.04, 1.0 - k * 0.03)
+		if boss_talk > 0.0:
+			boss_talk -= delta
+			if boss_talk <= 0.0:
+				boss_label.text = "König Wabbel"
+	else:
+		boss_stars.rotation.y += delta * 2.0
+		boss_stars.position.y = 1.1 + sin(t * 3.0) * 0.05
+
+
+# ---------------------------------------------------------------- visuals per frame
+
+func _animate_hand(_delta: float, busy: bool) -> void:
+	var sway := sin(walk_phase) * 0.025
+	hand.position = Vector3(0.3 + sway, -0.3 + absf(sway), -0.55)
+	arm.position = hand.position
+	if tool == "broom":
+		var tilt := clampf(1.15 - (pitch + 0.35), 1.15, 1.5)
+		hand.rotation = Vector3(tilt - 0.1 * working, 0.0, -0.25 + sin(t * 13.0) * 0.32 * working)
+	elif tool == "spray":
+		# The bottle points at the crosshair and twitches a little while spraying.
+		hand.rotation = Vector3(0.05 + (sin(t * 30.0) * 0.03 if busy else 0.0), 0.12, 0.0)
+	elif tool == "tongs":
+		hand.rotation = Vector3(-0.25 + 0.15 * working, 0.1, 0.0)
+		for a: Node3D in tong_arms:
+			a.rotation.y = a.get_meta("side") * 0.14 * (1.0 - working)
+	else:
+		hand.rotation = Vector3(0.2, 0.1, 0.0)
+
+
+func _update_aim_ring() -> void:
+	aim_ring.visible = aim_hit and tool != "" and stains_left() > 0
+	if not aim_ring.visible:
+		return
+	var radius := tool_radius()
+	aim_ring.global_position = aim_pos + aim_normal * 0.02
+	aim_ring.basis = _basis_for(aim_normal).scaled(Vector3.ONE * radius)
+	# White: nothing here. Green: this tool cleans it. Orange: wrong tool or the bag can't take it.
+	var state := "idle"
+	var cleans: String = TOOLS[tool]["cleans"]
+	for s in stains:
+		if s["done"]:
+			continue
+		for b in s["blobs"]:
+			if b["pos"].distance_to(aim_pos) <= radius + b["r"] * 0.8:
+				state = "good" if s["kind"] == cleans and _bag_block_reason(s["kind"]) == "" else "bad"
+				break
+		if state != "idle":
+			break
+	for c in aim_ring.get_children():
+		c.material_override = ring_mats[state]
+
+
+func _update_seal() -> void:
+	var total := maxi(1, stains.size())
+	var k := 1.0 - float(stains_left()) / float(total)
+	var m: StandardMaterial3D = seal_glow.material_override
+	m.albedo_color = Color(0.5, 0.45, 0.6).lerp(Color(1.0, 0.92, 0.55), k)
+	seal_light.light_energy = 0.2 + 1.8 * k + sin(t * 2.0) * 0.1 * k
+	for area in seal_gems:
+		var a := area_ratio(area)
+		var gm: StandardMaterial3D = seal_gems[area].material_override
+		gm.albedo_color = Color(0.35, 0.3, 0.45).lerp(Color(1.0, 0.85, 0.4), a) if a < 1.0 else Color(1.0, 0.97, 0.75)
+
+
+func _update_torches() -> void:
+	var pp := player.position
+	for tr in torches:
+		var near: bool = pp.distance_to(tr["pos"]) < LIGHT_DIST
+		tr["light"].visible = near
+		if not near:
+			continue
+		var flick := 0.85 + 0.15 * sin(t * 9.0 + tr["seed"]) * sin(t * 5.3 + tr["seed"] * 0.3)
+		tr["light"].light_energy = tr["energy"] * flick
+		tr["flame"].scale = Vector3(1, 1.2, 1) * flick
+
+
+func _update_gate_labels() -> void:
+	for n in gates:
+		var g: Dictionary = gates[n]
+		if g["open"]:
+			continue
+		var txt := "%s\nversiegelt\n%s: %d %% sauber (ab %d %% öffne ich)" % [D.AREA_NAMES[n + 1], D.AREA_NAMES[n].split(":")[0], int(area_ratio(n) * 100), int(D.GATE_OPEN_AT * 100)]
+		if g["label"].text != txt:
+			g["label"].text = txt
+		g["label"].visible = player.position.distance_to(g["label"].position) < 9.0
+		var mesh: MeshInstance3D = g["mesh"]
+		mesh.material_override.albedo_color.a = 0.42 + sin(t * 2.0 + n) * 0.08
+
+
+# ---------------------------------------------------------------- UI
+
+func _update_ui(delta: float) -> void:
+	crosshair.visible = mouse_captured() or DisplayServer.get_name() == "headless"
+	free_hint.visible = not mouse_captured() and not shelf_panel.visible and not intro_open and not bigmap_open
+	bubble.self_modulate.a = 0.0 if bigmap_open else 1.0
+	bubble_label.visible = not bigmap_open
+	mana_label.text = "%d Mana" % mana
+	if current_room != "":
+		var info: Dictionary = D.ROOMS[current_room]
+		if info.has("dirt"):
+			var left := room_left(current_room)
+			room_label.text = info["name"] + "  ·  " + ("blitzblank!" if left == 0 else "noch %d Flecken" % left)
+		else:
+			room_label.text = info["name"] + "  ·  Geheimraum!"
+	var parts: Array = []
+	for area in [1, 2, 3]:
+		if area == 1 or gates[area - 1]["open"]:
+			parts.append("Bereich %d: %d %%" % [area, int(area_ratio(area) * 100)])
+		else:
+			parts.append("Bereich %d: versiegelt" % area)
+	seal_label.text = "Siegel  ·  " + "  ·  ".join(parts)
+	if bag_count == 0:
+		bag_label.text = "Beutel: leer  (0 / %d)" % bag_cap()
+	else:
+		bag_label.text = "Beutel: %s  (%d / %d)" % [DIRT[bag_kind]["name"], bag_count, bag_cap()]
+	bag_bar.max_value = bag_cap()
+	bag_bar.value = bag_count
+	bag_fill.bg_color = DIRT[bag_kind]["color"] if bag_kind != "" else Color(0.6, 0.6, 0.6)
+	bag_shine_label.text = "Glanz-Bonus: %d" % bag_shine if bag_shine > 0 else ""
+	for id in tool_slots:
+		var slot: PanelContainer = tool_slots[id]
+		slot.visible = id != "tongs" or tools_owned.has("tongs")
+		slot.modulate = Color(1, 1, 1, 1.0 if tools_owned.has(id) else 0.35)
+		var sb: StyleBoxFlat = slot.get_theme_stylebox("panel")
+		sb.border_color = Color(1.0, 0.85, 0.4) if tool == id else Color(0, 0, 0, 0)
+	hands_label.visible = tools_owned.is_empty()
+	prompt_label.visible = aim_use != "" and not shelf_panel.visible
+	if prompt_label.visible:
+		prompt_label.text = _prompt_text(aim_use)
+	hint_time -= delta
+	hint_label.modulate.a = clampf(hint_time / 0.4, 0.0, 1.0)
+	if bubble_time > 0.0:
+		bubble_time -= delta
+		if bubble_time <= 0.0:
+			create_tween().tween_property(bubble, "modulate:a", 0.0, 0.5)
+
+
+func _prompt_text(id: String) -> String:
+	if id == "shelf":
+		return "E  ·  Putzregal öffnen"
+	if DROPS.has(id):
+		var acc: Array = DROPS[id]["accepts"]
+		if acc.has(bag_kind):
+			return "E  ·  %s %s schütten" % [DIRT[bag_kind]["name"], DROPS[id]["into"]]
+		return "%s  ·  nur für %s" % [DROPS[id]["name"], " und ".join(acc.map(func(k): return DIRT[k]["name"]))]
+	if id.begins_with("gate:"):
+		return "Versiegelte Tür  ·  E für Infos"
+	if id.begins_with("secret:"):
+		return "E  ·  Die Wand klingt hohl..."
+	if id.begins_with("collect:"):
+		return "E  ·  %s aufheben" % D.COLLECTIBLES[id.substr(8)]["name"]
+	if id == "pickup:tongs":
+		return "E  ·  Greifzange nehmen"
+	return ""
+
+
+func _hint(text: String) -> void:
+	if hint_label.text == text and hint_time > 0.8:
+		return
+	hint_label.text = text
+	hint_time = 2.4
+
+
+## Lumina says something. duration 0 = stays until the next line.
+func _say(text: String, duration: float) -> void:
+	bubble_label.text = "Göttin Lumina:\n" + text
+	bubble.modulate.a = 1.0
+	bubble.visible = true
+	bubble_time = duration if duration > 0.0 else 0.0
+	bubble.reset_size()
+
+
+func _close_intro() -> void:
+	intro_open = false
+	bubble.visible = false
+
+
+func _panel_style(color: Color, radius: int = 14) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	return sb
+
+
+func _outlined(l: Label, size: int, color: Color) -> void:
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.16))
+	l.add_theme_constant_override("outline_size", 6)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	ui = Control.new()
+	ui.size = Vector2(1280, 720)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+	var theme := Theme.new()
+	theme.default_font_size = 16
+	theme.set_color("font_color", "Label", Color(0.96, 0.93, 1.0))
+	theme.set_stylebox("normal", "Button", _panel_style(Color(0.33, 0.26, 0.45), 12))
+	theme.set_stylebox("hover", "Button", _panel_style(Color(0.45, 0.35, 0.6), 12))
+	theme.set_stylebox("pressed", "Button", _panel_style(Color(0.6, 0.42, 0.7), 12))
+	theme.set_stylebox("disabled", "Button", _panel_style(Color(0.24, 0.21, 0.3), 12))
+	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	theme.set_color("font_color", "Button", Color(1, 0.97, 1))
+	theme.set_color("font_disabled_color", "Button", Color(0.62, 0.58, 0.68))
+	ui.theme = theme
+
+	crosshair = Control.new()
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crosshair.position = Vector2(640, 360)
+	crosshair.draw.connect(func():
+		crosshair.draw_circle(Vector2.ZERO, 3.5, Color(0.1, 0.05, 0.15, 0.7))
+		crosshair.draw_circle(Vector2.ZERO, 2.0, Color(1, 1, 1, 0.95)))
+	ui.add_child(crosshair)
+
+	room_label = Label.new()
+	_outlined(room_label, 20, Color(0.98, 0.78, 0.92))
+	room_label.position = Vector2(20, 12)
+	ui.add_child(room_label)
+	seal_label = Label.new()
+	_outlined(seal_label, 14, Color(1.0, 0.9, 0.6))
+	seal_label.position = Vector2(20, 40)
+	ui.add_child(seal_label)
+	mana_label = Label.new()
+	_outlined(mana_label, 26, Color(0.72, 0.9, 1.0))
+	mana_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	mana_label.position = Vector2(960, 8)
+	mana_label.size = Vector2(300, 36)
+	ui.add_child(mana_label)
+
+	# Map: small in the top right corner, big with M
+	map_img = Image.create(map_w, map_h, false, Image.FORMAT_RGBA8)
+	map_tex = ImageTexture.create_from_image(map_img)
+	minimap = Control.new()
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	minimap.size = Vector2(1280, 720)
+	minimap.draw.connect(_draw_map)
+	ui.add_child(minimap)
+
+	# Bag (bottom left)
+	var bag := PanelContainer.new()
+	bag.add_theme_stylebox_override("panel", _panel_style(Color(0.18, 0.15, 0.24, 0.85)))
+	bag.position = Vector2(20, 610)
+	bag.size = Vector2(300, 90)
+	bag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(bag)
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 4)
+	bag.add_child(bv)
+	bag_label = Label.new()
+	bv.add_child(bag_label)
+	bag_bar = ProgressBar.new()
+	bag_bar.show_percentage = false
+	bag_bar.custom_minimum_size = Vector2(270, 16)
+	var bg := _panel_style(Color(0.08, 0.06, 0.12), 8)
+	bg.content_margin_top = 0
+	bg.content_margin_bottom = 0
+	bag_fill = _panel_style(Color(0.6, 0.6, 0.6), 8)
+	bag_fill.content_margin_top = 0
+	bag_fill.content_margin_bottom = 0
+	bag_bar.add_theme_stylebox_override("background", bg)
+	bag_bar.add_theme_stylebox_override("fill", bag_fill)
+	bv.add_child(bag_bar)
+	bag_shine_label = Label.new()
+	bag_shine_label.add_theme_font_size_override("font_size", 13)
+	bag_shine_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
+	bv.add_child(bag_shine_label)
+
+	# Tool slots (bottom center)
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 10)
+	slots.position = Vector2(390, 640)
+	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(slots)
+	for i in TOOL_ORDER.size():
+		var id: String = TOOL_ORDER[i]
+		var p := PanelContainer.new()
+		var sb := _panel_style(Color(0.18, 0.15, 0.24, 0.85), 10)
+		sb.set_border_width_all(3)
+		sb.border_color = Color(0, 0, 0, 0)
+		p.add_theme_stylebox_override("panel", sb)
+		p.custom_minimum_size = Vector2(160, 50)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l := Label.new()
+		l.text = "%d  %s" % [i + 1, TOOLS[id]["name"]]
+		l.add_theme_font_size_override("font_size", 15)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		p.add_child(l)
+		slots.add_child(p)
+		tool_slots[id] = p
+	hands_label = Label.new()
+	hands_label.text = "Hände frei: hol dir Werkzeug am Putzregal"
+	_outlined(hands_label, 15, Color(1, 0.95, 0.8))
+	hands_label.position = Vector2(440, 612)
+	hands_label.size = Vector2(400, 24)
+	hands_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(hands_label)
+
+	prompt_label = Label.new()
+	_outlined(prompt_label, 20, Color(1, 1, 1))
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.position = Vector2(240, 392)
+	prompt_label.size = Vector2(800, 30)
+	ui.add_child(prompt_label)
+	hint_label = Label.new()
+	_outlined(hint_label, 18, Color(1, 0.9, 0.65))
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.position = Vector2(290, 430)
+	hint_label.size = Vector2(700, 60)
+	hint_label.modulate.a = 0.0
+	ui.add_child(hint_label)
+	free_hint = Label.new()
+	free_hint.text = "Klick ins Bild, um weiterzuputzen"
+	_outlined(free_hint, 16, Color(1, 0.97, 1, 0.9))
+	free_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	free_hint.position = Vector2(240, 330)
+	free_hint.size = Vector2(800, 24)
+	ui.add_child(free_hint)
+
+	bubble = PanelContainer.new()
+	var bsb := _panel_style(Color(1, 0.98, 1, 0.94), 16)
+	bsb.content_margin_left = 18
+	bsb.content_margin_right = 18
+	bsb.content_margin_top = 12
+	bsb.content_margin_bottom = 12
+	bubble.add_theme_stylebox_override("panel", bsb)
+	bubble.position = Vector2(300, 66)
+	bubble.custom_minimum_size = Vector2(620, 0)
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(bubble)
+	bubble_label = Label.new()
+	bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bubble_label.custom_minimum_size = Vector2(584, 0)
+	bubble_label.add_theme_color_override("font_color", Color(0.25, 0.18, 0.32))
+	bubble_label.add_theme_font_size_override("font_size", 16)
+	bubble.add_child(bubble_label)
+
+	shelf_panel = PanelContainer.new()
+	shelf_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.18, 0.15, 0.24, 0.97), 16))
+	shelf_panel.position = Vector2(410, 40)
+	shelf_panel.visible = false
+	ui.add_child(shelf_panel)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(440, 630)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	shelf_panel.add_child(scroll)
+	shelf_box = VBoxContainer.new()
+	shelf_box.add_theme_constant_override("separation", 7)
+	scroll.add_child(shelf_box)
+
+
+## Paints the map image: only rooms Ysabael has seen, colored from dusty grey to gold as they get clean.
+func _redraw_map() -> void:
+	if map_img == null:
+		return
+	map_img.fill(Color(0, 0, 0, 0))
+	for c: Vector2i in cell_room:
+		var r: String = cell_room[c]
+		var room: Dictionary = rooms[r]
+		if not room["visited"]:
+			continue
+		var ch := _ch(c)
+		if ch == "S" and not secrets[r]["open"]:
+			continue
+		var col := Color(0.5, 0.46, 0.58)
+		if D.ROOMS[r].get("secret", false):
+			col = Color(0.95, 0.75, 0.95)
+		elif room["clean"]:
+			col = Color(0.98, 0.86, 0.5)
+		else:
+			col = col.lerp(Color(0.85, 0.78, 0.6), 1.0 - float(room_left(r)) / maxf(1.0, float(room["total"])))
+		if ch == "o":
+			col = col.darkened(0.5)
+		elif ch == "1" or ch == "2":
+			col = Color(0.98, 0.86, 0.5) if gates[int(ch)]["open"] else Color(0.75, 0.45, 1.0)
+		map_img.set_pixelv(c, col)
+	map_tex.update(map_img)
+
+
+func _draw_map() -> void:
+	var sc := 9.0 if bigmap_open else 3.0
+	var size := Vector2(map_w, map_h) * sc
+	var origin := (Vector2(640, 380) - size / 2.0) if bigmap_open else Vector2(1262 - size.x, 50)
+	minimap.draw_rect(Rect2(origin - Vector2(6, 6), size + Vector2(12, 12)), Color(0.1, 0.08, 0.14, 0.93 if bigmap_open else 0.6))
+	minimap.draw_texture_rect(map_tex, Rect2(origin, size), false)
+	var to_map := func(p: Vector3) -> Vector2: return origin + (Vector2(p.x, p.z) + D.ORIGIN) * sc
+	if upgrades["finder"]:
+		for s in stains:
+			if not s["done"] and rooms[s["room"]]["visited"]:
+				minimap.draw_circle(to_map.call(s["center"]), maxf(1.2, sc * 0.22), _stain_color(s).darkened(0.2))
+	if bigmap_open:
+		var font := ThemeDB.fallback_font
+		for r in rooms:
+			if rooms[r]["visited"] and not r in ["a", "b", "c"]:
+				var p: Vector2 = to_map.call(rooms[r]["center"]) + (Vector2(0, -30) if D.ROOMS[r].get("secret", false) else Vector2.ZERO)
+				minimap.draw_string_outline(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, 5, Color(0.12, 0.08, 0.16))
+				minimap.draw_string(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(1, 0.97, 1))
+		minimap.draw_string(font, origin + Vector2(0, size.y + 24), "Karte  ·  M oder Esc schließt sie", HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(0.85, 0.8, 0.95))
+	var pp: Vector2 = to_map.call(player.position)
+	var f := Vector2(-sin(yaw), -cos(yaw))
+	var sd := Vector2(-f.y, f.x)
+	var k := maxf(3.5, sc * 0.6)
+	minimap.draw_colored_polygon(PackedVector2Array([pp + f * k * 1.5, pp - f * k + sd * k, pp - f * k - sd * k]), Color(0.75, 0.5, 1.0))
+	minimap.draw_polyline(PackedVector2Array([pp + f * k * 1.5, pp - f * k + sd * k, pp - f * k - sd * k, pp + f * k * 1.5]), Color(1, 1, 1), 1.0)
+
+
+# ---------------------------------------------------------------- particles and floating text
+
+func _poof(p: Vector3, c: Color, n: int) -> void:
+	for i in n:
+		var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.2, 1.2), rng.randf_range(-1, 1)).normalized() * rng.randf_range(0.6, 2.0)
+		particles.append({"pos": p, "vel": v, "life": 0.0, "max": rng.randf_range(0.3, 0.6), "color": c, "size": rng.randf_range(0.03, 0.07), "grow": true})
+
+
+func _spark(p: Vector3, c: Color) -> void:
+	particles.append({"pos": p, "vel": Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(0.5, 1.4), rng.randf_range(-0.3, 0.3)), "life": 0.0, "max": rng.randf_range(0.4, 0.8), "color": c, "size": rng.randf_range(0.03, 0.06), "grow": false})
+
+
+## Spray mist flying from the bottle to the aimed spot.
+func _mist(at: Vector3) -> void:
+	var nozzle: Vector3 = tool_models["spray"].to_global(Vector3(0, 0.13, -0.08))
+	var v := (at - nozzle) * rng.randf_range(2.2, 3.0) + Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(-0.2, 0.2), rng.randf_range(-0.2, 0.2))
+	particles.append({"pos": nozzle, "vel": v, "life": 0.0, "max": 0.35, "color": Color(0.85, 0.95, 1.0, 0.55), "size": rng.randf_range(0.015, 0.03), "grow": true, "nodrag": true})
+
+
+func _update_particles(delta: float) -> void:
+	if particles.size() > MAX_PARTICLES:
+		particles = particles.slice(particles.size() - MAX_PARTICLES)
+	var n := 0
+	for i in range(particles.size() - 1, -1, -1):
+		var p: Dictionary = particles[i]
+		p["life"] += delta
+		if p["life"] >= p["max"]:
+			particles.remove_at(i)
+			continue
+		var k: float = p["life"] / p["max"]
+		p["pos"] += p["vel"] * delta
+		if not p.get("nodrag", false):
+			p["vel"] *= 0.92
+		var c: Color = p["color"]
+		c.a *= 1.0 - k
+		var size: float = p["size"] * ((1.0 + k * 1.5) if p["grow"] else (1.0 - k * 0.5))
+		particle_mm.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3.ONE * size * 2.0), p["pos"]))
+		particle_mm.set_instance_color(n, c)
+		n += 1
+	particle_mm.visible_instance_count = n
+	if n > 0:
+		# keep the particle cloud's bounding box around the player so it is never culled away
+		particle_mm.custom_aabb = AABB(player.position - Vector3(25, 5, 25), Vector3(50, 15, 50))
+
+
+func _float_text(p: Vector3, text: String, c: Color, scale_k := 1.0) -> void:
+	var l: Label3D = labels[label_next]
+	label_next = (label_next + 1) % labels.size()
+	l.text = text
+	l.position = p
+	l.modulate = c
+	l.outline_modulate = Color(0.1, 0.05, 0.15, 1)
+	l.visible = true
+	l.set_meta("life", 0.0)
+	l.set_meta("scale", scale_k)
+
+
+func _update_labels(delta: float) -> void:
+	for l in labels:
+		if not l.visible:
+			continue
+		var life: float = l.get_meta("life") + delta
+		l.set_meta("life", life)
+		if life > 1.4:
+			l.visible = false
+			continue
+		l.position.y += delta * 0.6
+		var a := 1.0 - pow(life / 1.4, 2.0)
+		l.modulate.a = a
+		l.outline_modulate.a = a
+		l.pixel_size = 0.0028 * l.get_meta("scale") * (1.0 + 0.3 * minf(1.0, life * 8.0))
+
+
+# ---------------------------------------------------------------- saving
+
+func _save() -> void:
+	save_timer = 0.0
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if not f:
+		return
+	var gates_open: Array = []
+	for n in gates:
+		if gates[n]["open"]:
+			gates_open.append(n)
+	var secrets_open: Array = []
+	for s in secrets:
+		if secrets[s]["open"]:
+			secrets_open.append(s)
+	var visited: Array = []
+	for r in rooms:
+		if rooms[r]["visited"]:
+			visited.append(r)
+	f.store_string(JSON.stringify({
+		"version": 2, "mana": mana, "upgrades": upgrades, "seed": dirt_seed, "run": run,
+		"done": done_ids.keys(), "tools": tools_owned, "bag": [bag_kind, bag_count, bag_shine],
+		"gates": gates_open, "secrets": secrets_open, "album": album, "visited": visited,
+		"pos": [player.position.x, player.position.z], "yaw": yaw,
+	}))
+
+
+var _loaded := {}
+
+
+func _load() -> void:
+	dirt_seed = rng.randi()
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if not f:
+		return
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != 2:
+		return
+	has_save = true
+	_loaded = data
+	mana = int(data.get("mana", 0))
+	var up: Dictionary = data.get("upgrades", {})
+	for k in up:
+		if upgrades.has(k):
+			upgrades[k] = bool(up[k])
+	dirt_seed = int(data.get("seed", dirt_seed))
+	run = int(data.get("run", 1))
+	for id in data.get("done", []):
+		done_ids[int(id)] = true
+	for id in data.get("tools", []):
+		if TOOLS.has(id) and not tools_owned.has(id):
+			tools_owned.append(id)
+	var bag: Array = data.get("bag", ["", 0, 0])
+	if bag.size() == 3 and (bag[0] == "" or DIRT.has(bag[0])):
+		bag_kind = bag[0]
+		bag_count = int(bag[1])
+		bag_shine = int(bag[2])
+	album = data.get("album", [])
+	var pos: Array = data.get("pos", [])
+	if pos.size() == 2:
+		start_pos = Vector3(float(pos[0]), 0, float(pos[1]))
+		start_yaw = float(data.get("yaw", start_yaw))
+
+
+## After the level and the dirt are built: opens saved doors and secrets, hides taken tools and finds,
+## and brings back the monsters of clean rooms.
+func _apply_progress() -> void:
+	if upgrades["portal"]:
+		_build_portal()
+	for n in _loaded.get("gates", []):
+		if gates.has(int(n)):
+			_open_gate(int(n), false)
+	for s in _loaded.get("secrets", []):
+		if secrets.has(s):
+			_open_secret(s, false)
+	for r in _loaded.get("visited", []):
+		if rooms.has(r):
+			rooms[r]["visited"] = true
+	for id in tools_owned:
+		if shelf_tools.has(id):
+			shelf_tools[id].visible = false
+	if tools_owned.has("tongs"):
+		tongs_pickup.visible = false
+		for c in tongs_pickup.get_children():
+			if c is StaticBody3D:
+				c.queue_free()
+	for letter in D.COLLECTIBLES:
+		if album.has(D.COLLECTIBLES[letter]["id"]) and collect_nodes.has(letter):
+			collect_nodes[letter].queue_free()
+			collect_nodes.erase(letter)
+	for letter in D.ROOM_ORDER:
+		_check_room(letter, false)
+	_check_gates(false)
+	all_clean = stains_left() == 0
+	if not tools_owned.is_empty():
+		_equip(tools_owned[0])
+	# Walking into a wall on load would be silly: only use the saved spot if it is on a floor.
+	if cell_room.has(_to_cell(start_pos)):
+		player.position = start_pos
+		yaw = start_yaw
+	_loaded = {}
+
+
+## The next hero storms through: new dirt everywhere, the monsters are "defeated" again.
+func _next_hero() -> void:
+	run += 1
+	dirt_seed = rng.randi()
+	done_ids.clear()
+	for m in monsters:
+		_poof(m["node"].position + Vector3(0, 0.4, 0), Color(0.85, 0.7, 1.0), 8)
+		m["node"].queue_free()
+	monsters.clear()
+	for r in rooms:
+		rooms[r]["clean"] = false
+	_boss_knock_out()
+	_spawn_dirt()
+	all_clean = false
+	_redraw_map()
+	_say("Und schon ist der nächste Held durch... Es war wieder Rüstella. Sie hat sich verlaufen und ist einfach nochmal durchgerannt. Ran an den Dreck, Ysabael!", 7.0)
+	_save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if player:
+			_save()
+
+
+# ---------------------------------------------------------------- map helpers
+
+func _ch(c: Vector2i) -> String:
+	if c.y < 0 or c.y >= D.MAP.size():
+		return " "
+	var row: String = D.MAP[c.y]
+	if c.x < 0 or c.x >= row.length():
+		return " "
+	return row[c.x]
+
+
+func _cell_center(c: Vector2i) -> Vector3:
+	return Vector3(c.x - D.ORIGIN.x + 0.5, 0, c.y - D.ORIGIN.y + 0.5)
+
+
+func _to_cell(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x + D.ORIGIN.x), floori(p.z + D.ORIGIN.y))
+
+
+func _room_center(letter: String) -> Vector3:
+	return rooms[letter]["center"]
+
+
+func _is_blocked(p: Vector3, extra: float) -> bool:
+	for b: Vector3 in blocked:
+		if Vector2(p.x, p.z).distance_to(Vector2(b.x, b.y)) < b.z + extra:
+			return true
+	return false
+
+
+## Reads the text map: which room every cell belongs to, how high its ceiling is, doors and secret walls.
+func _index_map() -> void:
+	map_h = D.MAP.size()
+	for row: String in D.MAP:
+		map_w = maxi(map_w, row.length())
+	for letter in D.ROOMS:
+		rooms[letter] = {"cells": [], "inner": [], "center": Vector3.ZERO, "visited": letter == "B", "clean": false, "area": D.ROOMS[letter]["area"], "total": 0}
+	for z in map_h:
+		for x in map_w:
+			var c := Vector2i(x, z)
+			var ch := _ch(c)
+			if ch == " ":
+				continue
+			var r := ch
+			if not D.ROOMS.has(ch):
+				# pillars and doors belong to the neighboring room with the lowest area, secret walls to their secret room
+				r = ""
+				for d: Vector2i in DIRS:
+					var n := _ch(c + d)
+					if not D.ROOMS.has(n):
+						continue
+					var secret: bool = D.ROOMS[n].get("secret", false)
+					if ch == "S" and secret:
+						r = n
+						break
+					if ch != "S" and not secret and (r == "" or D.ROOMS[n]["area"] < D.ROOMS[r]["area"]):
+						r = n
+				if ch == "S":
+					if not secret_cells.has(r):
+						secret_cells[r] = []
+					secret_cells[r].append(c)
+				elif ch == "1" or ch == "2":
+					if not gate_cells.has(int(ch)):
+						gate_cells[int(ch)] = []
+					gate_cells[int(ch)].append(c)
+			cell_room[c] = r
+			cell_h[c] = D.ROOMS[r]["h"]
+			rooms[r]["cells"].append(c)
+	for letter in rooms:
+		var room: Dictionary = rooms[letter]
+		var sum := Vector3.ZERO
+		for c: Vector2i in room["cells"]:
+			sum += _cell_center(c)
+			if _ch(c) != letter:
+				continue
+			var ok := true
+			for dz in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					if not D.ROOMS.has(_ch(c + Vector2i(dx, dz))):
+						ok = false
+			if ok:
+				room["inner"].append(c)
+		room["center"] = sum / maxf(1.0, room["cells"].size())
+		if D.ROOMS[letter].has("dirt"):
+			var d: Dictionary = D.ROOMS[letter]["dirt"]
+			for k in d:
+				room["total"] += d[k]
+
+
+# ---------------------------------------------------------------- building blocks
+
+func _make_meshes() -> void:
+	m_sphere = SphereMesh.new()
+	m_sphere.radius = 0.5
+	m_sphere.height = 1.0
+	m_sphere.radial_segments = 16
+	m_sphere.rings = 8
+	m_box = BoxMesh.new()
+	m_cyl = CylinderMesh.new()
+	m_cyl.top_radius = 0.5
+	m_cyl.bottom_radius = 0.5
+	m_cyl.height = 1.0
+	m_cyl.radial_segments = 16
+	m_cyl.rings = 1
+	m_cone = CylinderMesh.new()
+	m_cone.top_radius = 0.0
+	m_cone.bottom_radius = 0.5
+	m_cone.height = 1.0
+	m_cone.radial_segments = 14
+	m_cone.rings = 1
+	m_torus = TorusMesh.new()
+	m_torus.inner_radius = 0.88
+	m_torus.outer_radius = 1.0
+	m_torus.rings = 32
+	m_torus.ring_segments = 6
+
+
+## Cached material. flags: "" (matte), "glow" (unshaded), "metal", "slime" (glossy, see-through).
+func _mat(c: Color, flags := "") -> StandardMaterial3D:
+	var key := c.to_html() + flags
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.75
+	match flags:
+		"glow":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		"metal":
+			m.metallic = 0.7
+			m.roughness = 0.3
+		"slime":
+			m.roughness = 0.12
+			m.metallic_specular = 0.9
+			m.emission_enabled = true
+			m.emission = Color(c.r, c.g, c.b) * 0.18
+	if c.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mats[key] = m
+	return m
+
+
+func _part(parent: Node3D, mesh: Mesh, c: Color, pos: Vector3, size: Vector3, rot := Vector3.ZERO, flags := "", shadow := true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _mat(c, flags)
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = size
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+## Invisible box the crosshair ray and the player bump into. use = id for the E key ("" = just a wall).
+func _collider(center: Vector3, size: Vector3, use := "", layer := 1, parent: Node = null) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	body.position = center
+	if use != "":
+		body.set_meta("use", use)
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	(parent if parent else self).add_child(body)
+	return body
+
+
+func _stone(a: Color, b: Color, tile: Vector2, offset_rows: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = StoneShader
+	m.set_shader_parameter("color_a", a)
+	m.set_shader_parameter("color_b", b)
+	m.set_shader_parameter("tile_size", tile)
+	m.set_shader_parameter("offset_rows", offset_rows)
+	return m
+
+
+func _box_mesh(mat: Material, center: Vector3, size: Vector3, parent: Node = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = center
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(parent if parent else self).add_child(mi)
+	return mi
+
+
+## Merges a set of cells into as few rectangles as possible.
+func _greedy(cells: Dictionary) -> Array:
+	var keys := cells.keys()
+	keys.sort_custom(func(a: Vector2i, b: Vector2i): return a.y < b.y or (a.y == b.y and a.x < b.x))
+	var used := {}
+	var rects: Array = []
+	for c: Vector2i in keys:
+		if used.has(c):
+			continue
+		var w := 1
+		while cells.has(c + Vector2i(w, 0)) and not used.has(c + Vector2i(w, 0)):
+			w += 1
+		var h := 1
+		var grow := true
+		while grow:
+			for i in w:
+				var q := c + Vector2i(i, h)
+				if not cells.has(q) or used.has(q):
+					grow = false
+					break
+			if grow:
+				h += 1
+		for j in h:
+			for i in w:
+				used[c + Vector2i(i, j)] = true
+		rects.append(Rect2i(c, Vector2i(w, h)))
+	return rects
+
+
+func _rect_center(r: Rect2i, y: float) -> Vector3:
+	return Vector3(r.position.x + r.size.x / 2.0 - D.ORIGIN.x, y, r.position.y + r.size.y / 2.0 - D.ORIGIN.y)
+
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.141, 0.118, 0.188)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.55, 0.75)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.04
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.16, 0.13, 0.22)
+	env.fog_density = 0.025
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(0.85, 0.8, 1.0)
+	sun.light_energy = 0.4
+	sun.rotation = Vector3(deg_to_rad(-60), deg_to_rad(25), 0)
+	sun.shadow_enabled = false
+	add_child(sun)
+
+
+## Floors, walls, ceilings and pillars from the text map. Built in 6 x 6 m blocks so the GL renderer only
+## has to light each block with the torches near it.
+func _build_level() -> void:
+	var floor_mats := {
+		1: _stone(Color(0.38, 0.35, 0.42), Color(0.47, 0.44, 0.5), Vector2(1.1, 1.1), 0.0),
+		2: _stone(Color(0.34, 0.36, 0.44), Color(0.43, 0.45, 0.52), Vector2(1.1, 1.1), 0.0),
+		3: _stone(Color(0.33, 0.28, 0.38), Color(0.42, 0.35, 0.45), Vector2(1.4, 1.4), 0.0),
+		0: _stone(Color(0.5, 0.42, 0.32), Color(0.6, 0.5, 0.38), Vector2(0.7, 0.7), 0.0),
+	}
+	var wall_mats := {
+		1: _stone(Color(0.30, 0.25, 0.34), Color(0.38, 0.32, 0.42), Vector2(0.8, 0.4), 1.0),
+		2: _stone(Color(0.27, 0.27, 0.35), Color(0.35, 0.35, 0.44), Vector2(0.8, 0.4), 1.0),
+		3: _stone(Color(0.25, 0.2, 0.3), Color(0.33, 0.26, 0.38), Vector2(1.0, 0.5), 1.0),
+	}
+	var ceil_mat := _stone(Color(0.22, 0.19, 0.26), Color(0.28, 0.24, 0.32), Vector2(1.1, 1.1), 0.0)
+	var level := Node3D.new()
+	level.name = "Level"
+	add_child(level)
+	# Floors and ceilings
+	var floor_groups := {}
+	var ceil_groups := {}
+	for c: Vector2i in cell_room:
+		var r: String = cell_room[c]
+		var area: int = 0 if D.ROOMS[r].get("secret", false) else D.ROOMS[r]["area"]
+		var key := "%d_%d_%d" % [c.x / CHUNK, c.y / CHUNK, area]
+		if not floor_groups.has(key):
+			floor_groups[key] = {"area": area, "cells": {}}
+		floor_groups[key]["cells"][c] = true
+		var h: float = cell_h[c]
+		var ckey := "%d_%d_%d" % [c.x / CHUNK, c.y / CHUNK, int(h * 10)]
+		if not ceil_groups.has(ckey):
+			ceil_groups[ckey] = {"h": h, "cells": {}}
+		ceil_groups[ckey]["cells"][c] = true
+	for key in floor_groups:
+		var g: Dictionary = floor_groups[key]
+		for rect: Rect2i in _greedy(g["cells"]):
+			_box_mesh(floor_mats[g["area"]], _rect_center(rect, -0.1), Vector3(rect.size.x, 0.2, rect.size.y), level)
+	for key in ceil_groups:
+		var g: Dictionary = ceil_groups[key]
+		for rect: Rect2i in _greedy(g["cells"]):
+			_box_mesh(ceil_mat, _rect_center(rect, g["h"] + 0.1), Vector3(rect.size.x, 0.2, rect.size.y), level)
+	# One floor collider for everything: own layer 2, so the crosshair ray hits it but the (floating) player ignores it.
+	_collider(Vector3(map_w / 2.0 - D.ORIGIN.x, -0.1, map_h / 2.0 - D.ORIGIN.y), Vector3(map_w, 0.2, map_h), "", 2)
+	# Walls: every rock cell that touches a room becomes a block as high as the highest room next to it.
+	var wall_groups := {}
+	var all_walls := {}
+	for z in range(-1, map_h + 1):
+		for x in range(-1, map_w + 1):
+			var c := Vector2i(x, z)
+			if _ch(c) != " ":
+				continue
+			var h := 0.0
+			var area := 1
+			for dz in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					var n := c + Vector2i(dx, dz)
+					if cell_h.has(n) and cell_h[n] > h:
+						h = cell_h[n]
+						var r: String = cell_room[n]
+						area = D.ROOMS[r]["area"]
+			if h == 0.0:
+				continue
+			all_walls[c] = true
+			var key := "%d_%d_%d_%d" % [floori(x / float(CHUNK)), floori(z / float(CHUNK)), int(h * 10), area]
+			if not wall_groups.has(key):
+				wall_groups[key] = {"h": h, "area": area, "cells": {}}
+			wall_groups[key]["cells"][c] = true
+	for key in wall_groups:
+		var g: Dictionary = wall_groups[key]
+		for rect: Rect2i in _greedy(g["cells"]):
+			_box_mesh(wall_mats[g["area"]], _rect_center(rect, g["h"] / 2.0), Vector3(rect.size.x, g["h"], rect.size.y), level)
+	for rect: Rect2i in _greedy(all_walls):
+		_collider(_rect_center(rect, 3.0), Vector3(rect.size.x, 6.0, rect.size.y))
+	# Where a low corridor meets a high room, a lintel closes the gap above the opening.
+	for c: Vector2i in cell_room:
+		var h: float = cell_h[c]
+		for d: Vector2i in DIRS:
+			var n := c + d
+			if cell_h.has(n) and cell_h[n] > h + 0.01:
+				var hn: float = cell_h[n]
+				var p := _cell_center(c) + Vector3(d.x, 0, d.y) * 0.4
+				p.y = (h + hn) / 2.0
+				var size := Vector3(1.0 if d.x == 0 else 0.2, hn - h, 1.0 if d.y == 0 else 0.2)
+				_box_mesh(wall_mats[rooms[cell_room[n]]["area"]], p, size, level)
+	# Pillars
+	for c: Vector2i in cell_room:
+		if _ch(c) != "o":
+			continue
+		var h: float = cell_h[c]
+		var p := _cell_center(c)
+		var col := Color(0.4, 0.35, 0.45) if rooms[cell_room[c]]["area"] != 3 else Color(0.36, 0.3, 0.42)
+		_part(level, m_cyl, col, p + Vector3(0, h / 2, 0), Vector3(0.9, h, 0.9))
+		_part(level, m_box, col.darkened(0.15), p + Vector3(0, 0.12, 0), Vector3(1.2, 0.24, 1.2))
+		_part(level, m_box, col.darkened(0.15), p + Vector3(0, h - 0.12, 0), Vector3(1.2, 0.24, 1.2))
+		_collider(p + Vector3(0, h / 2, 0), Vector3(0.9, h, 0.9))
+		blocked.append(Vector3(p.x, p.z, 0.7))
+	# wooden ceiling beams in the base camp, like in the test room
+	for x in [-4.5, 0.0, 4.5]:
+		_part(level, m_box, Color(0.32, 0.21, 0.13), Vector3(x, 3.2 - 0.12, 0), Vector3(0.3, 0.24, 12.0))
+
+
+## Base camp at the entrance: cleaning shelf, the two drop-offs and Lumina's seal.
+func _build_base_camp() -> void:
+	var x0 := -7.0
+	var z0 := -6.0
+	var z1 := 6.0
+	# rug marks the base camp
+	_part(self, m_box, Color(0.5, 0.22, 0.3), Vector3(-3.4, 0.005, 4.3), Vector3(6.4, 0.01, 3.0), Vector3.ZERO, "", false)
+	_part(self, m_box, Color(0.85, 0.65, 0.3), Vector3(-3.4, 0.006, 4.3), Vector3(6.0, 0.01, 2.6), Vector3.ZERO, "", false)
+	_part(self, m_box, Color(0.5, 0.22, 0.3), Vector3(-3.4, 0.007, 4.3), Vector3(5.8, 0.01, 2.4), Vector3.ZERO, "", false)
+	blocked.append(Vector3(-3.4, 4.3, 2.2))
+
+	# Putzregal against the left wall
+	var shelf := Node3D.new()
+	shelf.position = Vector3(x0 + 0.35, 0, 3.4)
+	add_child(shelf)
+	var wood := Color(0.52, 0.34, 0.2)
+	for dz in [-0.85, 0.85]:
+		_part(shelf, m_box, wood.darkened(0.1), Vector3(0, 1.0, dz), Vector3(0.6, 2.0, 0.08))
+	for y in [0.35, 1.05, 1.75]:
+		_part(shelf, m_box, wood, Vector3(0, y, 0), Vector3(0.6, 0.06, 1.78))
+	var broom := Node3D.new()
+	broom.position = Vector3(0.35, 0, -0.5)
+	broom.rotation = Vector3(0, 0, 0.18)
+	shelf.add_child(broom)
+	_part(broom, m_cyl, Color(0.6, 0.42, 0.25), Vector3(0, 0.95, 0), Vector3(0.04, 1.5, 0.04))
+	_part(broom, m_cone, Color(0.98, 0.82, 0.45), Vector3(0, 0.17, 0), Vector3(0.3, 0.34, 0.14), Vector3(PI, 0, 0))
+	shelf_tools["broom"] = broom
+	var spray := Node3D.new()
+	spray.position = Vector3(0, 1.08, 0.35)
+	shelf.add_child(spray)
+	_spray_model(spray, 1.4)
+	shelf_tools["spray"] = spray
+	_part(shelf, m_cyl, Color(0.55, 0.6, 0.7), Vector3(0, 0.52, -0.4), Vector3(0.3, 0.28, 0.3), Vector3.ZERO, "metal")
+	_part(shelf, m_cyl, Color(0.85, 0.55, 0.75), Vector3(0, 1.88, -0.5), Vector3(0.12, 0.2, 0.12))
+	_part(shelf, m_cyl, Color(0.55, 0.75, 0.95), Vector3(0, 1.88, -0.25), Vector3(0.12, 0.24, 0.12))
+	_sign(Vector3(x0 + 0.4, 2.35, 3.4), "Putzregal", Vector3(0, PI / 2, 0))
+	_collider(shelf.position + Vector3(0, 1.0, 0), Vector3(0.7, 2.0, 1.8), "shelf")
+	drop_pos["shelf"] = Vector2(shelf.position.x, shelf.position.z)
+	blocked.append(Vector3(shelf.position.x, shelf.position.z, 1.2))
+
+	# Schuttrutsche in the back (south) wall: stone frame with a dark chute opening
+	var chute := Node3D.new()
+	chute.position = Vector3(-3.6, 0, z1 - 0.3)
+	add_child(chute)
+	var stone := Color(0.48, 0.44, 0.42)
+	_part(chute, m_box, Color(0.03, 0.02, 0.04), Vector3(0, 0.75, 0.05), Vector3(1.0, 0.7, 0.5), Vector3.ZERO, "glow")
+	_part(chute, m_box, stone, Vector3(0, 1.2, 0), Vector3(1.4, 0.2, 0.5))
+	_part(chute, m_box, stone, Vector3(0, 0.3, -0.1), Vector3(1.4, 0.2, 0.7), Vector3(-0.25, 0, 0))
+	for sx in [-0.6, 0.6]:
+		_part(chute, m_box, stone.darkened(0.1), Vector3(sx, 0.7, 0), Vector3(0.2, 1.2, 0.5))
+	_part(chute, m_box, Color(0.6, 0.5, 0.4), Vector3(0, 1.5, 0.1), Vector3(0.5, 0.35, 0.05))
+	drop_nodes["chute"] = chute
+	_sign(Vector3(-3.6, 1.95, z1 - 0.1), "Schuttrutsche\nnur Staub & Schutt", Vector3(0, PI, 0), Color(0.95, 0.85, 0.7))
+	_collider(chute.position + Vector3(0, 0.7, 0), Vector3(1.4, 1.4, 0.7), "chute")
+	drop_pos["chute"] = Vector2(chute.position.x, chute.position.z)
+	blocked.append(Vector3(chute.position.x, chute.position.z, 1.3))
+
+	# Schleimfass: a barrel with green slime glowing on top
+	var barrel := Node3D.new()
+	barrel.position = Vector3(-0.6, 0, z1 - 0.9)
+	add_child(barrel)
+	_part(barrel, m_cyl, Color(0.45, 0.3, 0.17), Vector3(0, 0.55, 0), Vector3(1.0, 1.1, 1.0))
+	for y in [0.2, 0.9]:
+		_part(barrel, m_cyl, Color(0.3, 0.28, 0.3), Vector3(0, y, 0), Vector3(1.03, 0.07, 1.03), Vector3.ZERO, "metal")
+	_part(barrel, m_cyl, Color(0.45, 0.95, 0.4), Vector3(0, 1.1, 0), Vector3(0.9, 0.04, 0.9), Vector3.ZERO, "glow")
+	for i in 4:
+		var a := i * TAU / 4.0 + 0.4
+		_part(barrel, m_sphere, Color(0.6, 1.0, 0.5, 0.85), Vector3(cos(a) * 0.25, 1.13, sin(a) * 0.25), Vector3(0.14, 0.1, 0.14), Vector3.ZERO, "slime", false)
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(0.5, 1.0, 0.45)
+	gl.light_energy = 0.6
+	gl.omni_range = 2.5
+	gl.position = Vector3(0, 1.4, 0)
+	barrel.add_child(gl)
+	drop_nodes["barrel"] = barrel
+	_sign(Vector3(-0.6, 1.75, z1 - 0.9), "Schleimfass\nnur Schleim", Vector3(0, PI, 0), Color(0.7, 1.0, 0.6))
+	_collider(barrel.position + Vector3(0, 0.55, 0), Vector3(1.0, 1.1, 1.0), "barrel")
+	drop_pos["barrel"] = Vector2(barrel.position.x, barrel.position.z)
+	blocked.append(Vector3(barrel.position.x, barrel.position.z, 1.2))
+
+	# Lumina's seal on the back wall: glows brighter the cleaner the dungeon is. One gem per area.
+	var seal := Node3D.new()
+	seal.position = Vector3(2.8, 1.9, z1 - 0.02)
+	seal.rotation = Vector3(PI / 2, 0, 0)
+	add_child(seal)
+	_part(seal, m_torus, Color(0.75, 0.65, 0.4), Vector3.ZERO, Vector3(0.6, 0.6, 0.6), Vector3.ZERO, "metal")
+	seal_glow = _part(seal, m_cyl, Color(0.5, 0.45, 0.6), Vector3(0, 0, 0), Vector3(1.0, 0.02, 1.0), Vector3.ZERO, "glow", false)
+	seal_glow.material_override = seal_glow.material_override.duplicate()
+	_part(seal, m_box, Color(0.95, 0.9, 0.7), Vector3(0, -0.02, 0), Vector3(0.08, 0.01, 0.8), Vector3.ZERO, "glow", false)
+	_part(seal, m_box, Color(0.95, 0.9, 0.7), Vector3(0, -0.02, 0), Vector3(0.8, 0.01, 0.08), Vector3.ZERO, "glow", false)
+	for area in [1, 2, 3]:
+		var a: float = -PI / 2 + (area - 2) * 0.9
+		var gem := _part(seal, m_sphere, Color(0.35, 0.3, 0.45), Vector3(cos(a) * 0.72, -0.04, sin(a) * 0.72), Vector3(0.2, 0.12, 0.2), Vector3.ZERO, "glow", false)
+		gem.material_override = gem.material_override.duplicate()
+		seal_gems[area] = gem
+	seal_light = OmniLight3D.new()
+	seal_light.light_color = Color(1.0, 0.9, 0.6)
+	seal_light.omni_range = 4.5
+	seal_light.position = Vector3(2.8, 1.9, z1 - 0.6)
+	add_child(seal_light)
+	_sign(Vector3(2.8, 2.85, z1 - 0.05), "Siegel der Göttin", Vector3(0, PI, 0), Color(1.0, 0.92, 0.6))
+	blocked.append(Vector3(2.8, z1 - 0.5, 1.0))
+
+	# Rüstella was here: discarded armor and a sword stuck in the wall
+	_part(self, m_box, Color(0.75, 0.75, 0.8), Vector3(6.3, 0.15, -5.2), Vector3(0.5, 0.3, 0.35), Vector3(0.2, 0.5, 0.3), "metal")
+	_part(self, m_sphere, Color(0.75, 0.75, 0.8), Vector3(5.7, 0.14, -5.4), Vector3(0.36, 0.3, 0.36), Vector3.ZERO, "metal")
+	blocked.append(Vector3(6.0, -5.3, 0.7))
+	_part(self, m_box, Color(0.8, 0.8, 0.85), Vector3(-3.0, 2.3, z0 + 0.35), Vector3(0.06, 0.06, 0.8), Vector3(0.35, 0.2, 0), "metal")
+	_part(self, m_box, Color(0.55, 0.35, 0.2), Vector3(-3.0, 2.15, z0 + 0.73), Vector3(0.3, 0.06, 0.06), Vector3(0.35, 0.2, 0))
+	_sign(Vector3(0.5, 2.6, z0 + 0.4), "Zum Dungeon  ↑", Vector3.ZERO, Color(0.95, 0.85, 0.7))
+
+
+func _build_portal() -> void:
+	if drop_nodes.has("portal"):
+		return
+	# Abgabe-Portal in the crossing, next to the door from the entrance.
+	var portal := Node3D.new()
+	portal.position = Vector3(4.6, 0, -17.7)
+	add_child(portal)
+	_part(portal, m_cyl, Color(0.4, 0.35, 0.45), Vector3(0, 0.1, 0), Vector3(1.4, 0.2, 1.4))
+	var ring := Node3D.new()
+	ring.position = Vector3(0, 1.2, 0)
+	ring.rotation = Vector3(PI / 2, 0, 0)
+	portal.add_child(ring)
+	_part(ring, m_torus, Color(0.75, 0.65, 0.4), Vector3.ZERO, Vector3(0.75, 0.75, 0.75), Vector3.ZERO, "metal")
+	_part(ring, m_cyl, Color(0.7, 0.45, 1.0, 0.75), Vector3.ZERO, Vector3(1.3, 0.02, 1.3), Vector3.ZERO, "glow", false)
+	var pl := OmniLight3D.new()
+	pl.light_color = Color(0.75, 0.5, 1.0)
+	pl.light_energy = 0.9
+	pl.omni_range = 3.0
+	pl.position = Vector3(0, 1.2, 0.6)
+	portal.add_child(pl)
+	drop_nodes["portal"] = portal
+	_sign(portal.position + Vector3(0, 2.25, 0), "Abgabe-Portal\nStaub & Schleim", Vector3.ZERO, Color(0.85, 0.7, 1.0))
+	_collider(portal.position + Vector3(0, 1.0, 0), Vector3(1.4, 2.0, 0.4), "portal")
+	drop_pos["portal"] = Vector2(portal.position.x, portal.position.z)
+
+
+## Furniture and props for the rooms behind the base camp.
+func _build_decor() -> void:
+	var wood := Color(0.5, 0.33, 0.19)
+	# Vorratskammer: crates, sacks and barrels along the walls
+	for p: Vector3 in [Vector3(-15.3, 0, -15.3), Vector3(-14.3, 0, -15.4), Vector3(-15.3, 0, -14.2), Vector3(-8.7, 0, -15.3), Vector3(-15.3, 0, -8.8)]:
+		_part(self, m_box, wood.lightened(rng.randf_range(-0.1, 0.1)), p + Vector3(0, 0.4, 0), Vector3(0.8, 0.8, 0.8), Vector3(0, rng.randf_range(-0.2, 0.2), 0))
+		_collider(p + Vector3(0, 0.4, 0), Vector3(0.8, 0.8, 0.8))
+		blocked.append(Vector3(p.x, p.z, 0.8))
+	_part(self, m_box, wood, Vector3(-14.3, 1.2, -15.4), Vector3(0.6, 0.6, 0.6), Vector3(0, 0.4, 0))
+	for p: Vector3 in [Vector3(-9.0, 0, -9.0), Vector3(-9.8, 0, -8.8)]:
+		_part(self, m_sphere, Color(0.8, 0.7, 0.5), p + Vector3(0, 0.3, 0), Vector3(0.6, 0.65, 0.55))
+		blocked.append(Vector3(p.x, p.z, 0.6))
+	_sign(Vector3(-12.0, 2.2, -15.9), "Snacks für Monster\nNICHT für Helden!", Vector3.ZERO, Color(0.95, 0.85, 0.7))
+
+	# Kreuzung: signpost in the middle
+	var post := Vector3(0.5, 0, -22.5)
+	_part(self, m_cyl, wood, post + Vector3(0, 1.1, 0), Vector3(0.14, 2.2, 0.14))
+	_part(self, m_box, wood.lightened(0.15), post + Vector3(-0.55, 1.9, 0), Vector3(1.0, 0.25, 0.05))
+	_part(self, m_box, wood.lightened(0.15), post + Vector3(0.55, 1.6, 0), Vector3(1.0, 0.25, 0.05))
+	_part(self, m_box, wood.lightened(0.15), post + Vector3(0, 2.2, -0.3), Vector3(0.05, 0.25, 0.8))
+	var sign_texts := [[Vector3(-0.55, 1.9, 0.04), "← Fallen"], [Vector3(0.55, 1.6, 0.04), "Schätze →"]]
+	for st in sign_texts:
+		var l := _sign(post + st[0], st[1], Vector3.ZERO, Color(1, 0.95, 0.85))
+		l.pixel_size = 0.0035
+	var l2 := _sign(post + Vector3(0.04, 2.2, -0.3), "Boss ↑", Vector3(0, PI / 2, 0), Color(1, 0.95, 0.85))
+	l2.pixel_size = 0.0035
+	_collider(post + Vector3(0, 1.0, 0), Vector3(0.3, 2.0, 0.3))
+	blocked.append(Vector3(post.x, post.z, 0.6))
+
+	# Fallenraum: spike plates (all triggered, of course) and a warning sign nobody reads
+	for p: Vector3 in [Vector3(-17.5, 0, -25.5), Vector3(-12.0, 0, -25.5), Vector3(-17.5, 0, -19.5), Vector3(-12.0, 0, -19.5)]:
+		_part(self, m_box, Color(0.3, 0.28, 0.32), p + Vector3(0, 0.02, 0), Vector3(1.6, 0.04, 1.6))
+		for i in 9:
+			_part(self, m_cone, Color(0.7, 0.7, 0.75), p + Vector3((i % 3 - 1) * 0.45, 0.2, (i / 3 - 1) * 0.45), Vector3(0.14, 0.35, 0.14), Vector3.ZERO, "metal")
+		_collider(p + Vector3(0, 0.2, 0), Vector3(1.6, 0.4, 1.6))
+		blocked.append(Vector3(p.x, p.z, 1.3))
+	_sign(Vector3(-14.5, 2.3, -27.9), "VORSICHT, FALLEN!\n(Ja, wirklich. Lies das, Held.)", Vector3.ZERO, Color(1.0, 0.7, 0.5))
+
+	# Schatzkammer: the treasure chest drop-off and coin piles
+	var chest := Node3D.new()
+	chest.position = Vector3(18.2, 0, -23.0)
+	chest.rotation.y = -PI / 2
+	add_child(chest)
+	var cw := Color(0.55, 0.32, 0.16)
+	_part(chest, m_box, cw, Vector3(0, 0.4, 0), Vector3(1.4, 0.8, 0.9))
+	_part(chest, m_box, cw.lightened(0.08), Vector3(0, 0.95, -0.25), Vector3(1.42, 0.12, 0.92), Vector3(-0.7, 0, 0))
+	for sx in [-0.55, 0.55]:
+		_part(chest, m_box, Color(0.95, 0.78, 0.35), Vector3(sx, 0.4, 0), Vector3(0.1, 0.82, 0.92), Vector3.ZERO, "metal")
+	_part(chest, m_box, Color(1.0, 0.85, 0.4), Vector3(0, 0.79, 0), Vector3(1.2, 0.05, 0.7), Vector3.ZERO, "glow")
+	var cl := OmniLight3D.new()
+	cl.light_color = Color(1.0, 0.82, 0.4)
+	cl.light_energy = 0.7
+	cl.omni_range = 3.0
+	cl.position = Vector3(0, 1.3, 0.3)
+	chest.add_child(cl)
+	drop_nodes["chest"] = chest
+	_sign(chest.position + Vector3(-0.6, 1.75, 0), "Schatztruhe\nnur Heldenkram", Vector3(0, -PI / 2, 0), Color(1.0, 0.88, 0.5))
+	_collider(chest.position + Vector3(0, 0.5, 0), Vector3(0.9, 1.0, 1.4), "chest")
+	drop_pos["chest"] = Vector2(chest.position.x, chest.position.z)
+	blocked.append(Vector3(chest.position.x, chest.position.z, 1.3))
+	for p: Vector3 in [Vector3(12.0, 0, -26.0), Vector3(17.8, 0, -26.2), Vector3(12.2, 0, -20.0)]:
+		for i in 6:
+			_part(self, m_cyl, Color(1.0, 0.82, 0.3), p + Vector3(rng.randf_range(-0.25, 0.25), 0.02 + i * 0.03, rng.randf_range(-0.25, 0.25)), Vector3(0.14, 0.025, 0.14), Vector3.ZERO, "metal")
+		_part(self, m_sphere, Color(1.0, 0.82, 0.3), p + Vector3(0, 0.08, 0), Vector3(0.5, 0.22, 0.5), Vector3.ZERO, "metal")
+		blocked.append(Vector3(p.x, p.z, 0.6))
+
+	# Wachraum: card table, and the Greifzange on a weapon rack
+	var table := Vector3(1.5, 0, -38.5)
+	_part(self, m_box, wood, table + Vector3(0, 0.75, 0), Vector3(1.6, 0.08, 1.0))
+	for sx in [-0.7, 0.7]:
+		for sz in [-0.4, 0.4]:
+			_part(self, m_box, wood.darkened(0.2), table + Vector3(sx, 0.37, sz), Vector3(0.08, 0.74, 0.08))
+	for i in 5:
+		_part(self, m_box, Color(0.95, 0.95, 0.9), table + Vector3(rng.randf_range(-0.6, 0.6), 0.8, rng.randf_range(-0.35, 0.35)), Vector3(0.09, 0.005, 0.13), Vector3(0, rng.randf() * PI, 0))
+	_part(self, m_sphere, Color(0.92, 0.9, 0.82), table + Vector3(0.5, 0.86, -0.2), Vector3(0.18, 0.2, 0.18))
+	_collider(table + Vector3(0, 0.4, 0), Vector3(1.6, 0.8, 1.0))
+	blocked.append(Vector3(table.x, table.z, 1.2))
+	tongs_pickup = Node3D.new()
+	tongs_pickup.position = Vector3(-3.75, 0, -36.5)
+	add_child(tongs_pickup)
+	_part(tongs_pickup, m_box, wood, Vector3(0, 1.0, 0), Vector3(0.12, 0.1, 1.4))
+	_part(tongs_pickup, m_box, wood, Vector3(0, 1.6, 0), Vector3(0.12, 0.1, 1.4))
+	for sz in [-0.65, 0.65]:
+		_part(tongs_pickup, m_box, wood.darkened(0.15), Vector3(0, 0.9, sz), Vector3(0.1, 1.8, 0.1))
+	var tongs := Node3D.new()
+	tongs.position = Vector3(0.12, 1.35, 0)
+	tongs.rotation = Vector3(PI / 2, 0, 0)
+	tongs_pickup.add_child(tongs)
+	_tongs_model(tongs, 1.6, false)
+	var tl := OmniLight3D.new()
+	tl.light_color = Color(1.0, 0.9, 0.6)
+	tl.light_energy = 0.6
+	tl.omni_range = 2.0
+	tl.position = Vector3(0.6, 1.4, 0)
+	tongs_pickup.add_child(tl)
+	_collider(tongs_pickup.position + Vector3(0.1, 1.0, 0), Vector3(0.4, 2.0, 1.4), "pickup:tongs", 1, tongs_pickup).position = Vector3(0.1, 1.0, 0)
+	blocked.append(Vector3(tongs_pickup.position.x, tongs_pickup.position.z, 1.0))
+
+	# Bossraum: throne, burnt-out selfie campfire, a few cracked floor stones
+	var throne := Vector3(19.0, 0, -46.8)
+	var gold := Color(0.95, 0.78, 0.35)
+	_part(self, m_box, Color(0.45, 0.2, 0.3), throne + Vector3(0, 0.5, 0), Vector3(2.4, 1.0, 1.4))
+	_part(self, m_box, Color(0.45, 0.2, 0.3), throne + Vector3(0, 1.8, -0.55), Vector3(2.4, 2.6, 0.3))
+	_part(self, m_box, gold, throne + Vector3(0, 3.15, -0.55), Vector3(2.5, 0.15, 0.35), Vector3.ZERO, "metal")
+	for sx in [-1.15, 1.15]:
+		_part(self, m_box, gold, throne + Vector3(sx, 1.2, 0), Vector3(0.18, 0.4, 1.4), Vector3.ZERO, "metal")
+	_collider(throne + Vector3(0, 1.0, -0.1), Vector3(2.4, 2.0, 1.4))
+	blocked.append(Vector3(throne.x, throne.z, 1.8))
+	var fire := Vector3(13.5, 0, -36.0)
+	for i in 6:
+		var a := i * TAU / 6.0
+		_part(self, m_sphere, Color(0.45, 0.42, 0.45), fire + Vector3(cos(a) * 0.45, 0.08, sin(a) * 0.45), Vector3(0.25, 0.18, 0.22))
+	for i in 3:
+		_part(self, m_cyl, Color(0.12, 0.09, 0.08), fire + Vector3(0, 0.08, 0), Vector3(0.09, 0.7, 0.09), Vector3(PI / 2, i * 1.05, 0))
+	_part(self, m_sphere, Color(1.0, 0.45, 0.15), fire + Vector3(0, 0.1, 0), Vector3(0.18, 0.08, 0.18), Vector3.ZERO, "glow")
+	_sign(fire + Vector3(0, 1.2, -0.8), "#Bosskampf #Lagerfeuer #Selfie", Vector3.ZERO, Color(1.0, 0.75, 0.85)).pixel_size = 0.0035
+	blocked.append(Vector3(fire.x, fire.z, 0.9))
+
+
+func _sign(p: Vector3, text: String, rot: Vector3, c := Color(1, 0.95, 0.85)) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.position = p
+	l.rotation = rot
+	l.font_size = 44
+	l.outline_size = 12
+	l.pixel_size = 0.005
+	l.modulate = c
+	l.outline_modulate = Color(0.1, 0.05, 0.15)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(l)
+	return l
+
+
+## Lumina's magic barriers between the areas.
+func _build_gates() -> void:
+	for n in gate_cells:
+		var cells: Array = gate_cells[n]
+		var sum := Vector3.ZERO
+		var xs := {}
+		for c: Vector2i in cells:
+			sum += _cell_center(c)
+			xs[c.x] = true
+		var center := sum / cells.size()
+		var along_x := xs.size() > 1
+		var h: float = cell_h[cells[0]]
+		var size := Vector3(cells.size(), h, 0.15) if along_x else Vector3(0.15, h, cells.size())
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(0.7, 0.45, 1.0, 0.45)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var mesh := _box_mesh(m, center + Vector3(0, h / 2, 0), size)
+		mesh.material_override = m
+		# seal pattern on the barrier
+		for side in [-1.0, 1.0]:
+			var off := Vector3(0, 0, side * 0.09) if along_x else Vector3(side * 0.09, 0, 0)
+			_part(mesh, m_torus, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(0.9, 0.3, 0.9), Vector3(PI / 2, 0, 0) if along_x else Vector3(0, 0, PI / 2), "glow", false)
+			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(0.08, 1.3, 0.02) if along_x else Vector3(0.02, 1.3, 0.08), Vector3.ZERO, "glow", false)
+			_part(mesh, m_box, Color(1.0, 0.85, 1.0, 0.8), off + Vector3(0, -0.1, 0), Vector3(1.3, 0.08, 0.02) if along_x else Vector3(0.02, 0.08, 1.3), Vector3.ZERO, "glow", false)
+		var label := Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		label.position = center + Vector3(0, minf(h, 3.0) - 0.7, 0)
+		label.font_size = 36
+		label.outline_size = 10
+		label.pixel_size = 0.0042
+		label.modulate = Color(0.95, 0.85, 1.0)
+		label.outline_modulate = Color(0.12, 0.05, 0.2)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.no_depth_test = true
+		label.render_priority = 3
+		label.outline_render_priority = 2
+		add_child(label)
+		var body := _collider(center + Vector3(0, h / 2, 0), Vector3(size.x, h, maxf(size.z, 0.4)) if along_x else Vector3(maxf(size.x, 0.4), h, size.z), "gate:%d" % n)
+		gates[n] = {"open": false, "body": body, "mesh": mesh, "label": label}
+
+
+## Secret walls: look like the wall around them (a bit cracked), the hero's footprints lead there, E opens them.
+## Every secret room has one find for the album on a pedestal.
+func _build_secrets() -> void:
+	for letter in secret_cells:
+		var nodes: Array = []
+		var body: StaticBody3D = null
+		for c: Vector2i in secret_cells[letter]:
+			# the side facing the normal room
+			var out := Vector2i.ZERO
+			var h := 0.0
+			for d: Vector2i in DIRS:
+				var n := c + d
+				if cell_room.has(n) and cell_room[n] != letter:
+					out = d
+					h = maxf(h, cell_h[n])
+			var area: int = D.ROOMS[letter]["area"]
+			var mat := _stone(Color(0.30, 0.25, 0.34), Color(0.38, 0.32, 0.42), Vector2(0.8, 0.4), 1.0)
+			if area == 2:
+				mat = _stone(Color(0.27, 0.27, 0.35), Color(0.35, 0.35, 0.44), Vector2(0.8, 0.4), 1.0)
+			elif area == 3:
+				mat = _stone(Color(0.25, 0.2, 0.3), Color(0.33, 0.26, 0.38), Vector2(1.0, 0.5), 1.0)
+			var p := _cell_center(c)
+			# holder at the middle of the block, so the block and its cracks sink into the floor together
+			var block := Node3D.new()
+			block.position = p + Vector3(0, h / 2, 0)
+			add_child(block)
+			_box_mesh(mat, Vector3.ZERO, Vector3(1.0, h, 1.0), block)
+			block.set_meta("h", h)
+			nodes.append(block)
+			# a few cracks on the face (thin dark lines)
+			var face := Vector3(out.x, 0, out.y) * 0.51
+			for i in 4:
+				var ln := rng.randf_range(0.25, 0.5)
+				var line := Vector3(0.01, 0.025, ln) if out.x != 0 else Vector3(ln, 0.025, 0.01)
+				var rot := Vector3(rng.randf_range(-0.9, 0.9), 0, 0) if out.x != 0 else Vector3(0, 0, rng.randf_range(-0.9, 0.9))
+				_part(block, m_box, Color(0.1, 0.07, 0.12), face + Vector3(0, -0.4 + i * 0.25, 0) + (Vector3(0, 0, rng.randf_range(-0.2, 0.2)) if out.x != 0 else Vector3(rng.randf_range(-0.2, 0.2), 0, 0)), line, rot, "", false)
+			body = _collider(p + Vector3(0, h / 2, 0), Vector3(1.0, h, 1.0), "secret:" + letter)
+			# Rüstella's footprints lead straight into the wall
+			var dir := Vector3(out.x, 0, out.y)
+			var side := Vector3(-dir.z, 0, dir.x)
+			for i in 10:
+				var fp := p + dir * (0.75 + i * 0.5) + side * (0.13 if i % 2 == 0 else -0.13)
+				fp.y = 0.006
+				var foot := _part(self, m_sphere, Color(0.28, 0.2, 0.16, 0.75), fp, Vector3(0.14, 0.01, 0.28), Vector3.ZERO, "", false)
+				foot.rotation.y = atan2(dir.x, dir.z)
+		secrets[letter] = {"open": false, "body": body, "nodes": nodes}
+		# The find, on a pedestal in the middle of the secret room
+		var center := _room_center(letter)
+		_part(self, m_cyl, Color(0.5, 0.45, 0.55), center + Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.6))
+		_part(self, m_cyl, Color(0.95, 0.78, 0.35), center + Vector3(0, 0.92, 0), Vector3(0.7, 0.05, 0.7), Vector3.ZERO, "metal")
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.85, 0.55)
+		light.light_energy = 1.2
+		light.omni_range = 4.0
+		light.position = center + Vector3(0, 2.0, 0)
+		add_child(light)
+		var find := Node3D.new()
+		find.position = center + Vector3(0, 0.95, 0)
+		add_child(find)
+		match D.COLLECTIBLES[letter]["id"]:
+			"status":
+				_part(find, m_box, Color(0.97, 0.95, 0.88), Vector3(0, 0.01, 0), Vector3(0.3, 0.01, 0.4), Vector3(0, 0.3, 0))
+				var l := Label3D.new()
+				l.text = "STATUS\nOPEN!"
+				l.position = Vector3(0, 0.02, 0)
+				l.rotation = Vector3(-PI / 2, 0.3, 0)
+				l.font_size = 32
+				l.pixel_size = 0.003
+				l.modulate = Color(0.3, 0.2, 0.4)
+				find.add_child(l)
+			"buch":
+				_part(find, m_box, Color(0.85, 0.35, 0.6), Vector3(0, 0.04, 0), Vector3(0.3, 0.07, 0.42), Vector3(0, 0.3, 0))
+				_part(find, m_box, Color(0.98, 0.96, 0.9), Vector3(0.012, 0.04, 0), Vector3(0.28, 0.06, 0.4), Vector3(0, 0.3, 0))
+				# shelves full of light novels around the walls
+				for i in 4:
+					var a := i * TAU / 4.0 + PI / 4
+					var bp := center + Vector3(cos(a) * 1.4, 0, sin(a) * 1.4)
+					for j in 8:
+						_part(self, m_box, Color.from_hsv(rng.randf(), 0.5, 0.85), bp + Vector3(rng.randf_range(-0.3, 0.3), 0.15 + (j % 4) * 0.5, rng.randf_range(-0.3, 0.3)), Vector3(0.12, 0.3, 0.22), Vector3(0, rng.randf() * PI, 0))
+			"pfanne":
+				_part(find, m_cyl, Color(1.0, 0.82, 0.3), Vector3(0, 0.05, 0), Vector3(0.42, 0.06, 0.42), Vector3.ZERO, "metal")
+				_part(find, m_cyl, Color(0.95, 0.7, 0.2), Vector3(0, 0.08, 0), Vector3(0.36, 0.02, 0.36), Vector3.ZERO, "metal")
+				_part(find, m_cyl, Color(0.4, 0.22, 0.12), Vector3(0, 0.06, 0.4), Vector3(0.05, 0.4, 0.05), Vector3(PI / 2, 0, 0))
+				light.light_energy = 2.0
+				light.light_color = Color(1.0, 0.8, 0.35)
+		_collider(center + Vector3(0, 0.6, 0), Vector3(0.8, 1.2, 0.8), "collect:" + letter, 1, find).position = Vector3(0, -0.35, 0)
+		collect_nodes[letter] = find
+
+
+## Torches along the walls of every room, at least TORCH_SPACING apart.
+func _place_torches() -> void:
+	for letter in D.ROOM_ORDER:
+		var info: Dictionary = D.ROOMS[letter]
+		var h: float = info["h"]
+		var cells: Array = rooms[letter]["cells"].duplicate()
+		cells.sort_custom(func(a: Vector2i, b: Vector2i): return a.y < b.y or (a.y == b.y and a.x < b.x))
+		for c: Vector2i in cells:
+			if _ch(c) != letter:
+				continue
+			for d: Vector2i in DIRS:
+				if _ch(c + d) != " ":
+					continue
+				var p := _cell_center(c) + Vector3(d.x, 0, d.y) * 0.45
+				p.y = 2.1 if h < 4.0 else 2.8
+				var ok := not _is_blocked(p, 0.3)
+				for tr in torches:
+					if Vector2(p.x, p.z).distance_to(Vector2(tr["pos"].x, tr["pos"].z)) < TORCH_SPACING:
+						ok = false
+						break
+				if ok:
+					_add_torch(p, Vector3(-d.x, 0, -d.y), 9.0 if h > 4.0 else 7.0)
+
+
+func _add_torch(p: Vector3, inward: Vector3, reach: float) -> void:
+	var holder := Node3D.new()
+	holder.position = p
+	add_child(holder)
+	_part(holder, m_cyl, Color(0.35, 0.22, 0.12), Vector3(0, -0.15, 0), Vector3(0.1, 0.4, 0.1))
+	var flame := Node3D.new()
+	holder.add_child(flame)
+	_part(flame, m_sphere, Color(1.0, 0.55, 0.15), Vector3(0, 0.12, 0), Vector3(0.22, 0.32, 0.22), Vector3.ZERO, "glow")
+	_part(flame, m_sphere, Color(1.0, 0.92, 0.55), Vector3(0, 0.1, 0), Vector3(0.12, 0.18, 0.12), Vector3.ZERO, "glow")
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.62, 0.3)
+	light.omni_range = reach
+	light.omni_attenuation = 1.2
+	light.position = inward * 0.6 + Vector3(0, 0.2, 0)
+	holder.add_child(light)
+	torches.append({"light": light, "flame": flame, "seed": p.x * 1.7 + p.z, "pos": p, "energy": 1.8 if reach > 8.0 else 1.5})
+
+
+func _spray_model(parent: Node3D, s: float) -> void:
+	_part(parent, m_cyl, Color(0.45, 0.85, 0.75, 0.85), Vector3(0, 0, 0), Vector3(0.09, 0.16, 0.09) * s, Vector3.ZERO, "slime", false)
+	_part(parent, m_box, Color(0.95, 0.95, 1.0), Vector3(0, 0.01, 0.046 * s), Vector3(0.06, 0.06, 0.005) * s, Vector3.ZERO, "", false)
+	_part(parent, m_cyl, Color(0.95, 0.95, 0.98), Vector3(0, 0.1 * s, 0), Vector3(0.05, 0.05, 0.05) * s, Vector3.ZERO, "", false)
+	_part(parent, m_box, Color(0.95, 0.4, 0.55), Vector3(0, 0.13 * s, -0.03 * s), Vector3(0.04, 0.035, 0.09) * s, Vector3.ZERO, "", false)
+	_part(parent, m_box, Color(0.95, 0.4, 0.55), Vector3(0, 0.09 * s, -0.04 * s), Vector3(0.015, 0.05, 0.015) * s, Vector3(0.3, 0, 0), "", false)
+
+
+## Greifzange: a purple grip with two metal arms pointing forward (-z). In the hand the arms open and close.
+func _tongs_model(parent: Node3D, s: float, animated: bool) -> void:
+	_part(parent, m_cyl, Color(0.55, 0.3, 0.7), Vector3(0, 0, 0.02 * s), Vector3(0.045, 0.12, 0.045) * s, Vector3(PI / 2, 0, 0), "", false)
+	for side in [-1.0, 1.0]:
+		var a := Node3D.new()
+		a.set_meta("side", side)
+		parent.add_child(a)
+		_part(a, m_box, Color(0.8, 0.8, 0.86), Vector3(side * 0.015 * s, 0, -0.2 * s), Vector3(0.012, 0.02, 0.4) * s, Vector3.ZERO, "metal", false)
+		_part(a, m_box, Color(0.95, 0.4, 0.55), Vector3(side * 0.012 * s, 0, -0.4 * s), Vector3(0.02, 0.035, 0.05) * s, Vector3.ZERO, "", false)
+		if animated:
+			tong_arms.append(a)
+		else:
+			a.rotation.y = side * 0.1
+
+
+func _build_player() -> void:
+	player = CharacterBody3D.new()
+	player.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	player.collision_mask = 1
+	player.position = start_pos
+	yaw = start_yaw
+	add_child(player)
+	var cs := CollisionShape3D.new()
+	var sh := CapsuleShape3D.new()
+	sh.radius = 0.35
+	sh.height = 1.4
+	cs.shape = sh
+	cs.position = Vector3(0, 0.75, 0)
+	player.add_child(cs)
+	camera = Camera3D.new()
+	camera.position = Vector3(0, EYE_H, 0)
+	camera.fov = 70.0
+	camera.near = 0.03
+	camera.far = 45.0
+	player.add_child(camera)
+	# Ysabael's arm: dark witch sleeve with a golden cuff, coming from the lower right of the view.
+	arm = Node3D.new()
+	camera.add_child(arm)
+	var axis := Vector3(0.25, -0.45, 0.85).normalized()
+	var arm_rot := Basis(Quaternion(Vector3.UP, axis)).get_euler()
+	_part(arm, m_cyl, Color(0.24, 0.15, 0.34), axis * 0.24, Vector3(0.12, 0.36, 0.12), arm_rot, "", false)
+	_part(arm, m_cyl, Color(0.95, 0.78, 0.38), axis * 0.06, Vector3(0.13, 0.035, 0.13), arm_rot, "", false)
+	_part(arm, m_cyl, Color(0.24, 0.15, 0.34), axis * 0.075, Vector3(0.15, 0.03, 0.15), arm_rot, "", false)
+	# The hand holds the tool.
+	hand = Node3D.new()
+	camera.add_child(hand)
+	_part(hand, m_sphere, Color(1.0, 0.86, 0.76), Vector3(0, 0, 0), Vector3(0.07, 0.085, 0.075), Vector3.ZERO, "", false)
+	var broom := Node3D.new()
+	hand.add_child(broom)
+	_part(broom, m_cyl, Color(0.6, 0.42, 0.25), Vector3(0, -0.35, 0), Vector3(0.035, 1.3, 0.035), Vector3.ZERO, "", false)
+	_part(broom, m_cyl, Color(0.55, 0.3, 0.7), Vector3(0, -0.98, 0), Vector3(0.08, 0.04, 0.08), Vector3.ZERO, "", false)
+	_part(broom, m_cone, Color(0.98, 0.82, 0.45), Vector3(0, -1.14, 0), Vector3(0.24, 0.3, 0.12), Vector3.ZERO, "", false)
+	tool_models["broom"] = broom
+	var spray := Node3D.new()
+	spray.position = Vector3(0, 0.02, -0.03)
+	hand.add_child(spray)
+	_spray_model(spray, 1.0)
+	tool_models["spray"] = spray
+	var tongs := Node3D.new()
+	tongs.position = Vector3(0, 0.0, -0.02)
+	hand.add_child(tongs)
+	_tongs_model(tongs, 1.0, true)
+	tool_models["tongs"] = tongs
+	for k in tool_models:
+		tool_models[k].visible = false
+
+
+func _build_effects() -> void:
+	# Small aim circle where the crosshair meets floor or wall (radius = tool radius)
+	aim_ring = Node3D.new()
+	add_child(aim_ring)
+	for state in ["idle", "good", "bad"]:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = {"idle": Color(1, 1, 1, 0.5), "good": Color(0.55, 1.0, 0.6, 0.85), "bad": Color(1.0, 0.6, 0.3, 0.85)}[state]
+		m.no_depth_test = true
+		ring_mats[state] = m
+	var ring := MeshInstance3D.new()
+	ring.mesh = m_torus
+	ring.scale = Vector3(1, 0.3, 1)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim_ring.add_child(ring)
+	# Particles: one MultiMesh of little spheres
+	var mmi := MultiMeshInstance3D.new()
+	particle_mm = MultiMesh.new()
+	particle_mm.transform_format = MultiMesh.TRANSFORM_3D
+	particle_mm.use_colors = true
+	var pm := SphereMesh.new()
+	pm.radius = 0.5
+	pm.height = 1.0
+	pm.radial_segments = 8
+	pm.rings = 4
+	particle_mm.mesh = pm
+	particle_mm.instance_count = MAX_PARTICLES
+	particle_mm.visible_instance_count = 0
+	mmi.multimesh = particle_mm
+	var pmat := StandardMaterial3D.new()
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat.vertex_color_use_as_albedo = true
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mmi.material_override = pmat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = AABB(Vector3(-35, -5, -60), Vector3(75, 20, 75))
+	add_child(mmi)
+	for i in 16:
+		var l := Label3D.new()
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.font_size = 48
+		l.outline_size = 14
+		l.pixel_size = 0.0028
+		l.visible = false
+		l.render_priority = 2
+		l.outline_render_priority = 1
+		add_child(l)
+		labels.append(l)
