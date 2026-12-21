@@ -52,8 +52,8 @@ const TOOLS := {
 }
 const TOOL_ORDER := ["broom", "spray", "tongs"]
 const DIRT := {
-	"dust": {"name": "Staub", "tool": "broom", "to_drop": "zur Schuttrutsche", "hp": 0.35, "color": Color(0.85, 0.75, 0.6)},
-	"slime": {"name": "Schleim", "tool": "spray", "to_drop": "zum Schleimfass", "hp": 0.55, "color": Color(0.5, 0.95, 0.45)},
+	"dust": {"name": "Staub", "tool": "broom", "to_drop": "zur Schuttrutsche", "hp": 0.45, "color": Color(0.85, 0.75, 0.6)},
+	"slime": {"name": "Schleim", "tool": "spray", "to_drop": "zum Schleimfass", "hp": 0.65, "color": Color(0.5, 0.95, 0.45)},
 	"loot": {"name": "Heldenkram", "tool": "tongs", "to_drop": "zur Schatztruhe in der Schatzkammer", "hp": 0.45, "color": Color(1.0, 0.85, 0.4)},
 }
 const DROPS := {
@@ -61,14 +61,20 @@ const DROPS := {
 	"barrel": {"name": "Schleimfass", "accepts": ["slime"], "into": "ins Schleimfass"},
 	"chest": {"name": "Schatztruhe", "accepts": ["loot"], "into": "in die Schatztruhe"},
 	"portal": {"name": "Abgabe-Portal", "accepts": ["dust", "slime"], "into": "ins Abgabe-Portal"},
+	"portal2": {"name": "Abgabe-Portal", "accepts": ["dust", "slime", "loot"], "into": "ins Abgabe-Portal"},
 }
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const DIRS8 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1)]
 
 const LUMINA_HOME := Vector3(4.4, 0, 4.5)  # in the base camp, right next to her seal
 const SUMMON_POS := Vector3(4.8, 0, -0.5)  # the heroes' summoning circle in the base camp
-const HERO_ROUTE := ["V", "K", "F", "T", "W", "X"]  # rooms a hero storms through, in this order
+const HERO_ROUTE := ["Z", "V", "G", "K", "F", "J", "T", "L", "W", "Y", "R", "M", "X"]  # rooms a hero storms through, in this order
 const HERO_REVEAL := 3.6  # dirt appears where the hero runs past
+const HELM_SPOT := Vector3(15.3, 0, -46.6)  # Rüstella's old helmet in the boss room, left of the throne: the Helm-Schleim lives in it
+const HELPER_RATE := [0.0, 0.45, 0.7, 1.0]  # per helper level: how fast he cleans (the player's tool does 1.0)
+const HELPER_BAG := [0, 3, 5, 8]  # per helper level: stains in his little bag
+const HELPER_SPEED := [0.0, 4.6, 5.0, 5.6]
+const HELPER_RANGE := 6.0  # he only cleans stains this close to Ysabael
 
 var rng := RandomNumberGenerator.new()  # effects, smearing, monsters
 var gen := RandomNumberGenerator.new()  # dirt placement, seeded so a saved game gets the same dirt back
@@ -76,7 +82,7 @@ var t := 0.0
 
 # progress (saved)
 var mana := 0
-var upgrades := {"bag": false, "nozzle": false, "shoes": false, "broomhead": false, "bag3": false, "portal": false, "finder": false}
+var upgrades := {"bag": false, "nozzle": false, "shoes": false, "broomhead": false, "bag3": false, "portal": false, "finder": false, "portal2": false, "helm2": false, "helm3": false}
 var tools_owned: Array = []
 var tool := ""  # tool in hand, "" = empty hands
 var bag_kind := ""  # "" while the bag is empty
@@ -170,6 +176,14 @@ var talk_text: Label
 var talk_box: VBoxContainer
 var gossip_next := 0
 
+# Helm-Schleim, the helper (found in the boss room)
+var helper_found := false
+var helper_bag_kind := ""
+var helper_bag_count := 0
+var helper := {}  # empty until he is found
+var helm_spot: Node3D  # his helmet lying in the boss room before that
+var helm_wobble := 2.0
+
 # UI
 var ui: Control
 var crosshair: Control
@@ -221,6 +235,7 @@ func _ready() -> void:
 	_build_gates()
 	_build_secrets()
 	_build_boss()
+	_build_helm_spot()
 	_place_torches()
 	_build_player()
 	_build_effects()
@@ -231,7 +246,9 @@ func _ready() -> void:
 	first_run_pending = not has_save
 	if first_run_pending:
 		_prepare_first_run()
-	if has_save:
+	if dungeon_rebuilt:
+		_say(D.REBUILT, 0.0)
+	elif has_save:
 		_say("Willkommen zurück, Ysabael! Der Dungeon wartet. (Held Nummer %d war zuletzt hier.)\n\n(Klick ins Bild, um weiterzuputzen. M zeigt die große Karte.)" % run, 0.0)
 	else:
 		_say(D.INTRO, 0.0)
@@ -374,6 +391,7 @@ func _process(delta: float) -> void:
 	_update_boss(delta)
 	_update_lumina(delta)
 	_update_hero(delta)
+	_update_helper(delta)
 	_update_particles(delta)
 	_update_labels(delta)
 	_update_ui(delta)
@@ -653,6 +671,8 @@ func _use(id: String) -> void:
 		_collect(id.substr(8))
 	elif id == "pickup:tongs":
 		_take_tongs()
+	elif id == "helm":
+		_use_helm()
 
 
 func _deliver(id: String) -> void:
@@ -688,6 +708,7 @@ func _deliver(id: String) -> void:
 	bag_kind = ""
 	bag_count = 0
 	bag_shine = 0
+	_helper_copy_deliver(id)
 	_save()
 
 
@@ -738,12 +759,15 @@ func _take_tongs() -> void:
 
 func _buy(id: String) -> void:
 	for u in D.UPGRADES:
-		if u["id"] == id and not upgrades[id] and mana >= u["cost"] and (not u.has("needs") or upgrades[u["needs"]]):
+		if u["id"] == id and not upgrades[id] and mana >= u["cost"] and _needs_ok(u):
 			mana -= u["cost"]
 			upgrades[id] = true
 			if id == "portal":
 				_build_portal()
 				_say("Ich habe dir ein Abgabe-Portal an die Kreuzung gezaubert. Staub und Schleim kannst du jetzt auch dort abgeben!", 6.0)
+			elif id == "portal2":
+				_build_portal2()
+				_say("Ein Abgabe-Portal in der Rüstkammer! Da passt alles rein: Staub, Schleim und Heldenkram. Der Weg vom Bossraum wird viel kürzer.", 7.0)
 			_save()
 	_fill_shelf()
 
@@ -790,7 +814,10 @@ func _fill_shelf() -> void:
 		if upgrades[u["id"]]:
 			b.text = "%s  (gekauft)\n%s" % [u["name"], u["desc"]]
 			b.disabled = true
-		elif u.has("needs") and not upgrades[u["needs"]]:
+		elif u.get("needs", "") == "helper" and not helper_found:
+			b.text = "???  ·  %d Mana\nIrgendwo im Dungeon versteckt sich jemand, der dir helfen will..." % u["cost"]
+			b.disabled = true
+		elif not _needs_ok(u):
 			b.text = "%s  ·  %d Mana\nerst %s kaufen" % [u["name"], u["cost"], _upgrade_name(u["needs"])]
 			b.disabled = true
 		else:
@@ -817,6 +844,12 @@ func _fill_shelf() -> void:
 	var reset := _small_button("Wirklich ALLES zurücksetzen? Nochmal klicken." if reset_armed else "Spielstand zurücksetzen")
 	reset.pressed.connect(_reset_pressed)
 	shelf_box.add_child(reset)
+
+
+func _needs_ok(u: Dictionary) -> bool:
+	if not u.has("needs"):
+		return true
+	return helper_found if u["needs"] == "helper" else upgrades[u["needs"]]
 
 
 func _upgrade_name(id: String) -> String:
@@ -1773,7 +1806,7 @@ func _redraw_map() -> void:
 
 
 func _draw_map() -> void:
-	var sc := 9.0 if bigmap_open else 3.0
+	var sc := minf(9.0, 600.0 / maxf(map_w, map_h)) if bigmap_open else 2.6
 	var size := Vector2(map_w, map_h) * sc
 	var origin := (Vector2(640, 380) - size / 2.0) if bigmap_open else Vector2(1262 - size.x, 50)
 	minimap.draw_rect(Rect2(origin - Vector2(6, 6), size + Vector2(12, 12)), Color(0.1, 0.08, 0.14, 0.93 if bigmap_open else 0.6))
@@ -1786,7 +1819,7 @@ func _draw_map() -> void:
 	if bigmap_open:
 		var font := ThemeDB.fallback_font
 		for r in rooms:
-			if rooms[r]["visited"] and not r in ["a", "b", "c"]:
+			if rooms[r]["visited"] and not r in D.CORRIDORS:
 				var p: Vector2 = to_map.call(rooms[r]["center"]) + (Vector2(0, -30) if D.ROOMS[r].get("secret", false) else Vector2.ZERO)
 				minimap.draw_string_outline(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, 5, Color(0.12, 0.08, 0.16))
 				minimap.draw_string(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(1, 0.97, 1))
@@ -1795,6 +1828,10 @@ func _draw_map() -> void:
 		var lp: Vector2 = to_map.call(lumina.position)
 		minimap.draw_circle(lp, maxf(2.5, sc * 0.45), Color(0.15, 0.1, 0.2))
 		minimap.draw_circle(lp, maxf(1.8, sc * 0.35), Color(1.0, 0.92, 0.55))
+	if not helper.is_empty():
+		var sp: Vector2 = to_map.call(helper["node"].position)
+		minimap.draw_circle(sp, maxf(2.2, sc * 0.4), Color(0.1, 0.2, 0.12))
+		minimap.draw_circle(sp, maxf(1.6, sc * 0.3), Color(0.5, 1.0, 0.6))
 	if not hero.is_empty():
 		var hp: Vector2 = to_map.call(hero["node"].position)
 		var pulse := 1.0 + 0.25 * sin(t * 8.0)
@@ -1904,14 +1941,16 @@ func _save() -> void:
 		if rooms[r]["visited"]:
 			visited.append(r)
 	f.store_string(JSON.stringify({
-		"version": 2, "mana": mana, "upgrades": upgrades, "seed": dirt_seed, "run": run,
+		"version": 3, "mana": mana, "upgrades": upgrades, "seed": dirt_seed, "run": run,
 		"done": done_ids.keys(), "tools": tools_owned, "bag": [bag_kind, bag_count, bag_shine],
 		"gates": gates_open, "secrets": secrets_open, "album": album, "visited": visited,
 		"pos": [player.position.x, player.position.z], "yaw": yaw,
+		"helper": [helper_found, helper_bag_kind, helper_bag_count],
 	}))
 
 
 var _loaded := {}
+var dungeon_rebuilt := false  # an old save from before the bigger dungeon
 
 
 func _load() -> void:
@@ -1922,28 +1961,38 @@ func _load() -> void:
 	if not f:
 		return
 	var data = JSON.parse_string(f.get_as_text())
-	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != 2:
+	if typeof(data) != TYPE_DICTIONARY or not int(data.get("version", 0)) in [2, 3]:
 		return
 	has_save = true
-	_loaded = data
 	mana = int(data.get("mana", 0))
 	var up: Dictionary = data.get("upgrades", {})
 	for k in up:
 		if upgrades.has(k):
 			upgrades[k] = bool(up[k])
-	dirt_seed = int(data.get("seed", dirt_seed))
-	run = int(data.get("run", 1))
-	for id in data.get("done", []):
-		done_ids[int(id)] = true
 	for id in data.get("tools", []):
 		if TOOLS.has(id) and not tools_owned.has(id):
 			tools_owned.append(id)
+	album = data.get("album", [])
+	run = int(data.get("run", 1))
+	if int(data["version"]) == 2:
+		# Saved before the dungeon got bigger: the old dirt doesn't fit the new map. Keep mana, upgrades, tools
+		# and the album, the rest starts fresh.
+		dungeon_rebuilt = true
+		return
+	_loaded = data
+	var hp: Array = data.get("helper", [false, "", 0])
+	if hp.size() == 3:
+		helper_found = bool(hp[0])
+		helper_bag_kind = hp[1] if DIRT.has(hp[1]) else ""
+		helper_bag_count = int(hp[2]) if helper_bag_kind != "" else 0
+	dirt_seed = int(data.get("seed", dirt_seed))
+	for id in data.get("done", []):
+		done_ids[int(id)] = true
 	var bag: Array = data.get("bag", ["", 0, 0])
 	if bag.size() == 3 and (bag[0] == "" or DIRT.has(bag[0])):
 		bag_kind = bag[0]
 		bag_count = int(bag[1])
 		bag_shine = int(bag[2])
-	album = data.get("album", [])
 	var pos: Array = data.get("pos", [])
 	if pos.size() == 2:
 		start_pos = Vector3(float(pos[0]), 0, float(pos[1]))
@@ -1955,6 +2004,8 @@ func _load() -> void:
 func _apply_progress() -> void:
 	if upgrades["portal"]:
 		_build_portal()
+	if upgrades["portal2"]:
+		_build_portal2()
 	for n in _loaded.get("gates", []):
 		if gates.has(int(n)):
 			_open_gate(int(n), false)
@@ -1986,6 +2037,8 @@ func _apply_progress() -> void:
 	if cell_room.has(_to_cell(start_pos)):
 		player.position = start_pos
 		yaw = start_yaw
+	if helper_found:
+		_unlock_helper(false)
 	_loaded = {}
 
 
@@ -2032,6 +2085,19 @@ func _to_cell(p: Vector3) -> Vector2i:
 
 func _room_center(letter: String) -> Vector3:
 	return rooms[letter]["center"]
+
+
+## The floor of a room in world meters (x, z), only its own cells (no doors or pillars sticking out).
+func _room_rect(letter: String) -> Rect2:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for c: Vector2i in rooms[letter]["cells"]:
+		if _ch(c) != letter and _ch(c) != "o":
+			continue
+		var p := _cell_center(c)
+		lo = Vector2(minf(lo.x, p.x - 0.5), minf(lo.y, p.z - 0.5))
+		hi = Vector2(maxf(hi.x, p.x + 0.5), maxf(hi.y, p.z + 0.5))
+	return Rect2(lo, hi - lo)
 
 
 func _is_blocked(p: Vector3, extra: float) -> bool:
@@ -2502,11 +2568,22 @@ func _build_base_camp() -> void:
 
 
 func _build_portal() -> void:
-	if drop_nodes.has("portal"):
-		return
 	# Abgabe-Portal in the crossing, next to the door from the entrance.
+	_build_portal_at("portal", Vector3(4.6, 0, -17.7), 0.0, "Abgabe-Portal\nStaub & Schleim")
+
+
+## Second portal at the east wall of the Rüstkammer, so the boss room is not so far from a drop-off.
+func _build_portal2() -> void:
+	var r := _room_rect("R")
+	_build_portal_at("portal2", Vector3(r.end.x - 0.45, 0, r.get_center().y + 0.5), PI / 2, "Abgabe-Portal\nStaub, Schleim & Heldenkram")
+
+
+func _build_portal_at(id: String, pos: Vector3, rot_y: float, text: String) -> void:
+	if drop_nodes.has(id):
+		return
 	var portal := Node3D.new()
-	portal.position = Vector3(4.6, 0, -17.7)
+	portal.position = pos
+	portal.rotation.y = rot_y
 	add_child(portal)
 	_part(portal, m_cyl, Color(0.4, 0.35, 0.45), Vector3(0, 0.1, 0), Vector3(1.4, 0.2, 1.4))
 	var ring := Node3D.new()
@@ -2521,11 +2598,12 @@ func _build_portal() -> void:
 	pl.omni_range = 3.0
 	pl.position = Vector3(0, 1.2, 0.6)
 	portal.add_child(pl)
-	drop_nodes["portal"] = portal
-	var ps := _sign(portal.position + Vector3(0, 2.25, 0), "Abgabe-Portal\nStaub & Schleim", Vector3.ZERO, Color(0.85, 0.7, 1.0))
+	drop_nodes[id] = portal
+	var ps := _sign(pos + Vector3(0, 2.25, 0), text, Vector3.ZERO, Color(0.85, 0.7, 1.0))
 	ps.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y  # always faces Ysabael, so the text is never mirrored
-	_collider(portal.position + Vector3(0, 1.0, 0), Vector3(1.4, 2.0, 0.4), "portal")
-	drop_pos["portal"] = Vector2(portal.position.x, portal.position.z)
+	ps.pixel_size = 0.0042
+	_collider(pos + Vector3(0, 1.0, 0), Vector3(1.4, 2.0, 0.4), id).rotation.y = rot_y
+	drop_pos[id] = Vector2(pos.x, pos.z)
 
 
 ## Furniture and props for the rooms behind the base camp.
@@ -2645,6 +2723,177 @@ func _build_decor() -> void:
 	_part(self, m_sphere, Color(1.0, 0.45, 0.15), fire + Vector3(0, 0.1, 0), Vector3(0.18, 0.08, 0.18), Vector3.ZERO, "glow")
 	_sign(fire + Vector3(0, 1.2, -0.8), "#Bosskampf #Lagerfeuer #Selfie", Vector3.ZERO, Color(1.0, 0.75, 0.85)).pixel_size = 0.0035
 	blocked.append(Vector3(fire.x, fire.z, 0.9))
+	_build_decor_more()
+
+
+## Props for the rooms added with the bigger dungeon. Placed from each room's floor rectangle.
+func _build_decor_more() -> void:
+	var wood := Color(0.5, 0.33, 0.19)
+	var gold := Color(0.95, 0.78, 0.35)
+
+	# Pilzgrotte: clusters of glowing mushrooms, one of them huge
+	var g := _room_rect("G")
+	var shroom_cols := [Color(0.4, 0.95, 0.95), Color(1.0, 0.5, 0.85), Color(0.7, 0.55, 1.0), Color(0.55, 1.0, 0.6)]
+	var spots := [Vector2(g.position.x + 1.3, g.position.y + 1.3), Vector2(g.position.x + 1.3, g.end.y - 1.3), Vector2(g.end.x - 1.5, g.end.y - 1.3), Vector2(g.get_center().x - 1.0, g.end.y - 1.0)]
+	for i in spots.size():
+		var sp: Vector2 = spots[i]
+		var col: Color = shroom_cols[i % shroom_cols.size()]
+		for j in 5:
+			var hgt := rng.randf_range(0.25, 0.7)
+			var off := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+			var base := Vector3(sp.x, 0, sp.y) + off
+			_part(self, m_cyl, Color(0.92, 0.88, 0.8), base + Vector3(0, hgt / 2.0, 0), Vector3(0.08, hgt, 0.08) * (1.0 + hgt))
+			_part(self, m_sphere, col, base + Vector3(0, hgt, 0), Vector3(0.45, 0.2, 0.45) * (0.6 + hgt), Vector3.ZERO, "glow")
+		blocked.append(Vector3(sp.x, sp.y, 1.1))
+	var big := Vector3(g.position.x + 1.4, 0, g.get_center().y - 2.6)
+	_part(self, m_cyl, Color(0.92, 0.88, 0.8), big + Vector3(0, 0.9, 0), Vector3(0.35, 1.8, 0.35))
+	_part(self, m_sphere, Color(1.0, 0.45, 0.8), big + Vector3(0, 1.9, 0), Vector3(1.8, 0.7, 1.8), Vector3.ZERO, "glow")
+	for i in 6:
+		var a := i * TAU / 6.0
+		_part(self, m_sphere, Color(1.0, 0.95, 1.0), big + Vector3(cos(a) * 0.55, 2.1, sin(a) * 0.55), Vector3(0.18, 0.08, 0.18), Vector3.ZERO, "glow", false)
+	_collider(big + Vector3(0, 0.9, 0), Vector3(0.4, 1.8, 0.4))
+	blocked.append(Vector3(big.x, big.z, 1.2))
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(0.7, 0.6, 1.0)
+	gl.light_energy = 1.0
+	gl.omni_range = 7.0
+	gl.position = Vector3(g.get_center().x, 2.4, g.get_center().y)
+	add_child(gl)
+	_sign(Vector3(g.get_center().x + 1.0, 2.3, g.position.y + 0.08), "Leuchtpilze\nBitte NICHT essen!\n(Nebenwirkung: Isekai)", Vector3.ZERO, Color(0.85, 0.95, 1.0))
+
+	# Monster-Schlafsaal: bunk beds along both long walls
+	var z := _room_rect("Z")
+	var blankets := [Color(0.45, 0.55, 0.85), Color(0.85, 0.45, 0.55), Color(0.5, 0.75, 0.5), Color(0.85, 0.7, 0.4)]
+	var bi := 0
+	for row in [z.position.y + 1.1, z.end.y - 1.1]:
+		for x in [z.position.x + 2.2, z.position.x + 4.6, z.position.x + 7.0]:
+			var bp := Vector3(x, 0, row)
+			for level in [0.35, 1.45]:
+				_part(self, m_box, wood, bp + Vector3(0, level, 0), Vector3(1.05, 0.18, 2.0))
+				_part(self, m_box, blankets[bi % blankets.size()], bp + Vector3(0, level + 0.14, 0.2), Vector3(0.95, 0.12, 1.4))
+				_part(self, m_box, Color(0.95, 0.95, 0.92), bp + Vector3(0, level + 0.16, -0.72), Vector3(0.7, 0.14, 0.35))
+				bi += 1
+			for sx in [-0.5, 0.5]:
+				for sz in [-0.95, 0.95]:
+					_part(self, m_box, wood.darkened(0.2), bp + Vector3(sx, 0.95, sz), Vector3(0.08, 1.9, 0.08))
+			_collider(bp + Vector3(0, 0.95, 0), Vector3(1.1, 1.9, 2.0))
+			blocked.append(Vector3(bp.x, bp.z, 1.3))
+	_sign(Vector3(z.end.x - 0.08, 2.0, z.get_center().y), "Psst! Nachtschicht schläft.\n(Helden: bitte leise. Haha.)", Vector3(0, -PI / 2, 0), Color(0.85, 0.85, 1.0))
+
+	# Kerker: three cells along the north wall, every cell door wide open (heroes, again)
+	var j := _room_rect("J")
+	var depth := 1.8
+	var iron := Color(0.32, 0.3, 0.34)
+	for k in [1, 2]:
+		var x: float = j.position.x + k * 3.0
+		for i in 8:
+			_part(self, m_cyl, iron, Vector3(x, 1.2, j.position.y + 0.12 + i * 0.24), Vector3(0.05, 2.4, 0.05), Vector3.ZERO, "metal")
+		_part(self, m_box, iron, Vector3(x, 2.35, j.position.y + depth / 2.0), Vector3(0.08, 0.08, depth), Vector3.ZERO, "metal")
+		_collider(Vector3(x, 1.2, j.position.y + depth / 2.0), Vector3(0.12, 2.4, depth))
+	for k in 3:
+		var hinge := Vector3(j.position.x + k * 3.0 + 0.1, 0, j.position.y + depth)
+		var door := Node3D.new()
+		door.position = hinge
+		door.rotation.y = -1.25
+		add_child(door)
+		for i in 5:
+			_part(door, m_cyl, iron, Vector3(0.12 + i * 0.22, 1.1, 0), Vector3(0.045, 2.2, 0.045), Vector3.ZERO, "metal")
+		_part(door, m_box, iron, Vector3(0.55, 2.15, 0), Vector3(1.1, 0.07, 0.07), Vector3.ZERO, "metal")
+		_part(door, m_box, iron, Vector3(0.55, 0.15, 0), Vector3(1.1, 0.07, 0.07), Vector3.ZERO, "metal")
+		blocked.append(Vector3(hinge.x + 0.4, hinge.z + 0.3, 0.6))
+	_part(self, m_box, wood.darkened(0.2), Vector3(j.end.x - 1.5, 0.3, j.position.y + 0.5), Vector3(1.6, 0.12, 0.5))
+	_sign(Vector3(j.get_center().x, 2.45, j.position.y + 0.08), "Zelle 3: reserviert für Helden,\ndie ihre Rechnung nicht zahlen", Vector3.ZERO, Color(0.95, 0.85, 0.75)).pixel_size = 0.0038
+
+	# Alchemielabor: a big bubbling cauldron and shelves full of potions
+	var l := _room_rect("L")
+	var cauldron := Vector3(l.get_center().x, 0, l.get_center().y + 0.6)
+	_part(self, m_cyl, Color(0.18, 0.16, 0.2), cauldron + Vector3(0, 0.5, 0), Vector3(1.6, 1.0, 1.6), Vector3.ZERO, "metal")
+	_part(self, m_torus, Color(0.25, 0.22, 0.27), cauldron + Vector3(0, 1.0, 0), Vector3(1.65, 1.0, 1.65), Vector3.ZERO, "metal")
+	_part(self, m_cyl, Color(0.45, 1.0, 0.5), cauldron + Vector3(0, 0.98, 0), Vector3(1.4, 0.03, 1.4), Vector3.ZERO, "glow")
+	for i in 5:
+		_part(self, m_sphere, Color(0.65, 1.0, 0.6, 0.85), cauldron + Vector3(rng.randf_range(-0.45, 0.45), 1.02, rng.randf_range(-0.45, 0.45)), Vector3.ONE * rng.randf_range(0.1, 0.2), Vector3.ZERO, "glow", false)
+	_sprite(self, Color(0.4, 1.0, 0.5), Color(0.8, 1.0, 0.8), 0, cauldron + Vector3(0, 1.3, 0), Vector2(2.2, 2.2), 0.35)
+	var cl := OmniLight3D.new()
+	cl.light_color = Color(0.5, 1.0, 0.5)
+	cl.light_energy = 1.1
+	cl.omni_range = 5.0
+	cl.position = cauldron + Vector3(0, 1.8, 0)
+	add_child(cl)
+	_collider(cauldron + Vector3(0, 0.5, 0), Vector3(1.5, 1.0, 1.5))
+	blocked.append(Vector3(cauldron.x, cauldron.z, 1.6))
+	for side in [l.position.x + 0.45, l.end.x - 0.45]:
+		var table := Vector3(side, 0, l.get_center().y + 1.0)
+		_part(self, m_box, wood, table + Vector3(0, 0.8, 0), Vector3(0.8, 0.08, 2.4))
+		_part(self, m_box, wood.darkened(0.25), table + Vector3(0, 0.4, 0), Vector3(0.7, 0.8, 2.2))
+		for i in 6:
+			var potion := Color.from_hsv(rng.randf(), 0.7, 1.0, 0.85)
+			_part(self, m_cyl, potion, table + Vector3(rng.randf_range(-0.2, 0.2), 0.95, -1.0 + i * 0.4), Vector3(0.14, 0.22, 0.14), Vector3.ZERO, "glow", false)
+		_collider(table + Vector3(0, 0.45, 0), Vector3(0.8, 0.9, 2.4))
+		blocked.append(Vector3(table.x, table.z, 1.5))
+	_sign(Vector3(l.get_center().x, 2.4, l.end.y - 0.08), "Tränke NICHT trinken!\n(Ja, das gilt auch für Helden.)", Vector3(0, PI, 0), Color(0.75, 1.0, 0.75))
+
+	# Rüstkammer: armor stands with Rüstella's discarded armor sets
+	var r := _room_rect("R")
+	var sets := [Color(0.8, 0.8, 0.86), Color(1.0, 0.8, 0.35), Color(0.22, 0.2, 0.25), Color(0.95, 0.55, 0.75), Color(0.75, 0.25, 0.3)]
+	var si := 0
+	for row in [[r.position.y + 0.7, 0.0], [r.end.y - 0.7, PI]]:
+		for x in [r.position.x + 1.2, r.position.x + 3.0, r.end.x - 3.2, r.end.x - 1.4]:
+			var ap := Vector3(x, 0, row[0])
+			var col: Color = sets[si % sets.size()]
+			si += 1
+			var st := Node3D.new()
+			st.position = ap
+			st.rotation.y = row[1]
+			add_child(st)
+			_part(st, m_cyl, wood, Vector3(0, 0.05, 0), Vector3(0.6, 0.1, 0.6))
+			_part(st, m_cyl, wood.darkened(0.2), Vector3(0, 0.7, 0), Vector3(0.08, 1.3, 0.08))
+			_part(st, m_box, col, Vector3(0, 1.15, 0), Vector3(0.6, 0.65, 0.35), Vector3.ZERO, "metal")
+			for sx in [-0.38, 0.38]:
+				_part(st, m_sphere, col, Vector3(sx, 1.42, 0), Vector3(0.28, 0.2, 0.3), Vector3.ZERO, "metal")
+			_part(st, m_sphere, col, Vector3(0, 1.7, 0), Vector3(0.36, 0.38, 0.38), Vector3.ZERO, "metal")
+			_part(st, m_box, Color(0.08, 0.06, 0.1), Vector3(0, 1.7, 0.18), Vector3(0.24, 0.05, 0.04))
+			_collider(ap + Vector3(0, 1.0, 0), Vector3(0.6, 2.0, 0.6))
+			blocked.append(Vector3(ap.x, ap.z, 0.9))
+	_sign(Vector3(r.position.x + 2.1, 2.55, r.position.y + 0.08), "Fundbüro: Rüstungen\n(jede nur 30 Sekunden getragen)", Vector3.ZERO, Color(1.0, 0.85, 0.85)).pixel_size = 0.0038
+
+	# Krypta: two rows of coffins with candles
+	var y := _room_rect("Y")
+	for row in [y.position.y + 1.3, y.end.y - 1.3]:
+		for x in [y.position.x + 1.5, y.position.x + 5.5, y.end.x - 1.5]:
+			var cp := Vector3(x, 0, row)
+			_part(self, m_box, Color(0.3, 0.22, 0.2), cp + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 2.0))
+			_part(self, m_box, Color(0.36, 0.27, 0.24), cp + Vector3(0, 0.64, 0), Vector3(0.95, 0.08, 2.05))
+			_part(self, m_box, Color(0.75, 0.7, 0.6), cp + Vector3(0, 0.69, -0.3), Vector3(0.08, 0.02, 0.6))
+			_part(self, m_box, Color(0.75, 0.7, 0.6), cp + Vector3(0, 0.69, -0.45), Vector3(0.35, 0.02, 0.08))
+			var candle := cp + Vector3(0.6, 0, 1.1 if row < y.get_center().y else -1.1)
+			_part(self, m_cyl, Color(0.95, 0.92, 0.85), candle + Vector3(0, 0.25, 0), Vector3(0.08, 0.5, 0.08))
+			_sprite(self, Color(1.0, 0.55, 0.2), Color(1.0, 0.9, 0.6), 1, candle + Vector3(0, 0.56, 0), Vector2(0.12, 0.18), 1.2, candle.x)
+			_collider(cp + Vector3(0, 0.35, 0), Vector3(0.9, 0.7, 2.0))
+			blocked.append(Vector3(cp.x, cp.z, 1.3))
+	_sign(Vector3(y.end.x - 0.08, 2.2, y.get_center().y - 2.0), "Hier ruhen Skelette\n(nur in der Mittagspause)", Vector3(0, -PI / 2, 0), Color(0.85, 0.85, 0.95))
+
+	# Spiegelsaal: tall mirrors, a ring light and the famous selfie spot
+	var m := _room_rect("M")
+	for i in 3:
+		var mp := Vector3(m.position.x + 0.12, 0, m.position.y + 1.6 + i * 3.0)
+		_part(self, m_box, gold, mp + Vector3(0, 1.6, 0), Vector3(0.12, 2.6, 1.3), Vector3.ZERO, "metal")
+		_part(self, m_box, Color(0.75, 0.85, 0.95), mp + Vector3(0.07, 1.6, 0), Vector3(0.02, 2.3, 1.05), Vector3.ZERO, "metal", false)
+		blocked.append(Vector3(mp.x, mp.z, 0.6))
+	for i in 2:
+		var mp := Vector3(m.position.x + 2.5 + i * 5.0, 0, m.position.y + 0.12)
+		_part(self, m_box, gold, mp + Vector3(0, 1.8, 0), Vector3(1.3, 2.8, 0.12), Vector3.ZERO, "metal")
+		_part(self, m_box, Color(0.75, 0.85, 0.95), mp + Vector3(0, 1.8, 0.07), Vector3(1.05, 2.5, 0.02), Vector3.ZERO, "metal", false)
+		blocked.append(Vector3(mp.x, mp.z, 0.6))
+	var spot := Vector3(m.get_center().x, 0.01, m.get_center().y - 0.5)
+	_part(self, m_cyl, Color(1.0, 0.8, 0.4), spot, Vector3(1.6, 0.01, 1.6), Vector3.ZERO, "glow", false)
+	_part(self, m_cyl, Color(0.35, 0.25, 0.4), spot + Vector3(0, 0.002, 0), Vector3(1.3, 0.01, 1.3), Vector3.ZERO, "", false)
+	var ring_pos := spot + Vector3(1.8, 0, -1.4)
+	_part(self, m_cyl, Color(0.2, 0.2, 0.22), ring_pos + Vector3(0, 0.8, 0), Vector3(0.05, 1.6, 0.05))
+	var ring := _part(self, m_torus, Color(1.0, 0.98, 0.95), ring_pos + Vector3(0, 1.75, 0), Vector3(0.6, 0.6, 0.6), Vector3(PI / 2, -0.8, 0), "glow")
+	ring.rotation = Vector3(PI / 2, 0, -0.8)
+	blocked.append(Vector3(ring_pos.x, ring_pos.z, 0.6))
+	blocked.append(Vector3(spot.x, spot.z, 0.4))
+	_sign(Vector3(m.get_center().x, 3.1, m.position.y + 0.1), "★ Bester Selfie-Spot im Dungeon ★\n(laut Heldengilde)", Vector3.ZERO, Color(1.0, 0.85, 0.95))
 
 
 func _sign(p: Vector3, text: String, rot: Vector3, c := Color(1, 0.95, 0.85)) -> Label3D:
@@ -2790,6 +3039,31 @@ func _build_secrets() -> void:
 				_part(find, m_cyl, Color(0.4, 0.22, 0.12), Vector3(0, 0.06, 0.4), Vector3(0.05, 0.4, 0.05), Vector3(PI / 2, 0, 0))
 				light.light_energy = 2.0
 				light.light_color = Color(1.0, 0.8, 0.35)
+			"truck":
+				_part(find, m_box, Color(0.97, 0.97, 0.95), Vector3(0, 0.01, 0), Vector3(0.36, 0.01, 0.22), Vector3(0, 0.4, 0))
+				_part(find, m_box, Color(0.95, 0.35, 0.25), Vector3(0, 0.016, -0.05), Vector3(0.3, 0.005, 0.05), Vector3(0, 0.4, 0))
+				var tl := Label3D.new()
+				tl.text = "TRUCK-KUN"
+				tl.position = Vector3(0, 0.022, 0.03)
+				tl.rotation = Vector3(-PI / 2, 0.4, 0)
+				tl.font_size = 28
+				tl.pixel_size = 0.0025
+				tl.modulate = Color(0.25, 0.2, 0.3)
+				find.add_child(tl)
+			"npc":
+				_part(find, m_box, Color(0.55, 0.4, 0.28), Vector3(0, 0.04, 0), Vector3(0.28, 0.07, 0.38), Vector3(0, -0.3, 0))
+				_part(find, m_box, Color(0.95, 0.92, 0.82), Vector3(0.012, 0.04, 0), Vector3(0.26, 0.06, 0.36), Vector3(0, -0.3, 0))
+				# a sad little straw bed in the corner
+				_part(self, m_box, Color(0.85, 0.72, 0.4), center + Vector3(1.0, 0.08, -1.2), Vector3(0.9, 0.16, 1.6))
+			"speicher":
+				_part(find, m_sphere, Color(0.4, 0.75, 1.0), Vector3(0, 0.35, 0), Vector3(0.3, 0.6, 0.3), Vector3.ZERO, "glow")
+				_part(find, m_sphere, Color(0.85, 0.95, 1.0), Vector3(0, 0.38, 0), Vector3(0.14, 0.3, 0.14), Vector3.ZERO, "glow", false)
+				light.light_color = Color(0.5, 0.75, 1.0)
+				light.light_energy = 1.8
+			"gildenkarte":
+				_part(find, m_box, Color(0.93, 0.86, 0.68), Vector3(0, 0.01, 0), Vector3(0.42, 0.01, 0.32), Vector3(0, 0.2, 0))
+				_part(find, m_cyl, Color(0.85, 0.75, 0.55), Vector3(-0.21, 0.03, 0), Vector3(0.05, 0.34, 0.05), Vector3(PI / 2, 0.2, 0))
+				_part(find, m_box, Color(0.85, 0.25, 0.25), Vector3(0.06, 0.016, 0.04), Vector3(0.06, 0.005, 0.06), Vector3(0, 0.98, 0))
 		_collider(center + Vector3(0, 0.6, 0), Vector3(0.8, 1.2, 0.8), "collect:" + letter, 1, find).position = Vector3(0, -0.35, 0)
 		collect_nodes[letter] = find
 
@@ -3255,7 +3529,9 @@ func _hero_walkable(c: Vector2i) -> bool:
 
 
 ## Shortest way over the map cells (8 directions, no cutting corners at walls).
-func _hero_bfs(from: Vector2i, to: Vector2i) -> Array:
+func _hero_bfs(from: Vector2i, to: Vector2i, walk := Callable()) -> Array:
+	if not walk.is_valid():
+		walk = _hero_walkable
 	var prev := {from: from}
 	var queue: Array = [from]
 	var head := 0
@@ -3266,9 +3542,9 @@ func _hero_bfs(from: Vector2i, to: Vector2i) -> Array:
 			break
 		for d: Vector2i in DIRS8:
 			var n := c + d
-			if prev.has(n) or not _hero_walkable(n):
+			if prev.has(n) or not walk.call(n):
 				continue
-			if d.x != 0 and d.y != 0 and not (_hero_walkable(c + Vector2i(d.x, 0)) and _hero_walkable(c + Vector2i(0, d.y))):
+			if d.x != 0 and d.y != 0 and not (walk.call(c + Vector2i(d.x, 0)) and walk.call(c + Vector2i(0, d.y))):
 				continue
 			prev[n] = c
 			queue.append(n)
@@ -3751,3 +4027,396 @@ func _end_hero_run() -> void:
 	_redraw_map()
 	_say(h["done"] + "\n\nJetzt bist du dran, Ysabael. Ran an den Dreck!", 9.0)
 	_save()
+
+
+# ---------------------------------------------------------------- Helm-Schleim, the helper
+
+func helper_level() -> int:
+	return 3 if upgrades["helm3"] else (2 if upgrades["helm2"] else 1)
+
+
+## Cute little slime with Rüstella's dented helmet on his head. Faces +z.
+func _build_helper_model(parent: Node3D) -> Dictionary:
+	var body := Node3D.new()
+	parent.add_child(body)
+	var goo := _part(body, m_sphere, Color(0.45, 0.85, 0.95, 0.9), Vector3(0, 0.2, 0), Vector3(0.56, 0.42, 0.56), Vector3.ZERO, "slime", false)
+	_part(body, m_sphere, Color(0.9, 1.0, 1.0, 0.75), Vector3(-0.12, 0.3, 0.14), Vector3(0.1, 0.06, 0.08), Vector3.ZERO, "glow", false)
+	for sx in [-0.09, 0.09]:
+		_part(body, m_sphere, Color(0.06, 0.05, 0.1), Vector3(sx, 0.24, 0.25), Vector3(0.08, 0.11, 0.04), Vector3.ZERO, "", false)
+		_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.015, 0.27, 0.27), Vector3(0.03, 0.03, 0.02), Vector3.ZERO, "glow", false)
+		_part(body, m_sphere, Color(1.0, 0.55, 0.65, 0.8), Vector3(sx * 1.9, 0.17, 0.23), Vector3(0.07, 0.035, 0.03), Vector3.ZERO, "glow", false)
+	_part(body, m_box, Color(0.2, 0.1, 0.15), Vector3(0, 0.15, 0.27), Vector3(0.05, 0.015, 0.01), Vector3.ZERO, "", false)
+	var helm := Node3D.new()
+	helm.position = Vector3(0, 0.33, -0.02)
+	body.add_child(helm)
+	_helmet_model(helm)
+	return {"body": body, "goo": goo, "helm": helm}
+
+
+## Rüstella's helmet: much too big, a dent, a red plume.
+func _helmet_model(n: Node3D) -> void:
+	var steel := Color(0.78, 0.78, 0.84)
+	_part(n, m_sphere, steel, Vector3(0, 0.02, 0), Vector3(0.5, 0.36, 0.52), Vector3.ZERO, "metal", false)
+	_part(n, m_cyl, steel.darkened(0.1), Vector3(0, -0.1, 0), Vector3(0.54, 0.05, 0.56), Vector3.ZERO, "metal", false)
+	_part(n, m_sphere, steel.darkened(0.35), Vector3(0.14, 0.1, 0.17), Vector3(0.1, 0.06, 0.04), Vector3(0, 0.6, 0), "", false)  # the dent
+	_part(n, m_box, Color(0.85, 0.15, 0.2), Vector3(0, 0.22, -0.04), Vector3(0.05, 0.14, 0.34), Vector3(-0.3, 0, 0), "", false)
+	_part(n, m_box, Color(0.95, 0.3, 0.3), Vector3(0, 0.3, -0.12), Vector3(0.04, 0.1, 0.2), Vector3(-0.5, 0, 0), "", false)
+
+
+## Before he is found: the helmet lies next to the throne and wobbles now and then. Two eyes peek out.
+func _build_helm_spot() -> void:
+	helm_spot = Node3D.new()
+	helm_spot.position = HELM_SPOT
+	helm_spot.rotation.y = 0.5
+	add_child(helm_spot)
+	var helm := Node3D.new()
+	helm.position = Vector3(0, 0.13, 0)
+	helm_spot.add_child(helm)
+	_helmet_model(helm)
+	helm.scale = Vector3.ONE * 1.25
+	var eyes := Node3D.new()
+	eyes.position = Vector3(0, 0.035, 0.27)
+	helm_spot.add_child(eyes)
+	for sx in [-0.07, 0.07]:
+		_part(eyes, m_sphere, Color(0.95, 1.0, 0.9), Vector3(sx, 0, 0), Vector3(0.05, 0.035, 0.03), Vector3.ZERO, "glow", false)
+	helm_spot.set_meta("helm", helm)
+	helm_spot.set_meta("eyes", eyes)
+	_collider(HELM_SPOT + Vector3(0, 0.35, 0), Vector3(0.8, 0.7, 0.8), "helm", 2)
+	blocked.append(Vector3(HELM_SPOT.x, HELM_SPOT.z, 0.9))
+
+
+func _use_helm() -> void:
+	if helper_found:
+		return
+	if not rooms["X"]["clean"]:
+		_say(D.HELPER_SHY[rng.randi() % D.HELPER_SHY.size()], 5.0)
+		_float_text(HELM_SPOT + Vector3(0, 0.9, 0), "?", Color(0.6, 1.0, 0.7), 1.4)
+		helm_wobble = 0.0
+		return
+	_unlock_helper(true)
+
+
+## He hops out of the helmet (putting it on his head) and from now on follows Ysabael.
+func _unlock_helper(announce: bool) -> void:
+	helper_found = true
+	var start := HELM_SPOT
+	if is_instance_valid(helm_spot):
+		for c in get_children():
+			if c is StaticBody3D and c.get_meta("use", "") == "helm":
+				c.queue_free()
+		helm_spot.queue_free()
+	if not announce:
+		# loading a game: he waits right behind Ysabael
+		start = player.position + Vector3(sin(yaw), 0, cos(yaw)) * 1.2
+		if not cell_room.has(_to_cell(start)):
+			start = player.position
+	var node := Node3D.new()
+	node.position = start
+	add_child(node)
+	var m := _build_helper_model(node)
+	var say := Label3D.new()
+	say.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	say.position = Vector3(0, 0.95, 0)
+	say.font_size = 32
+	say.outline_size = 10
+	say.pixel_size = 0.0035
+	say.modulate = Color(0.75, 1.0, 0.85)
+	say.outline_modulate = Color(0.05, 0.15, 0.1)
+	say.visible = false
+	node.add_child(say)
+	helper = {"node": node, "body": m["body"], "helm": m["helm"], "say": say, "say_time": 0.0, "state": "follow",
+		"path": [], "path_goal": Vector2i(-999, -999), "replan": 0.0, "look": 0.0, "target": {}, "drop": "",
+		"phase": 0.0, "quip_cd": 8.0, "idle": 0.0, "hidden": 0.0}
+	if announce:
+		m["body"].scale = Vector3.ONE * 0.1
+		var tw := create_tween()
+		tw.tween_property(m["body"], "position:y", 0.8, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(m["body"], "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(m["body"], "position:y", 0.0, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		for i in 26:
+			_spark(start + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.1, 1.2), rng.randf_range(-0.5, 0.5)), Color(0.6, 1.0, 0.85))
+		_float_text(start + Vector3(0, 1.3, 0), "Helm-Schleim gefunden!", Color(0.6, 1.0, 0.75), 1.6)
+		_helper_say("Blubb?!", 2.5)
+		_say(D.HELPER_FOUND, 0.0)
+		_save()
+
+
+func _helper_say(text: String, duration := 2.4) -> void:
+	helper["say"].text = text
+	helper["say_time"] = duration
+
+
+func _helper_walkable(c: Vector2i) -> bool:
+	if not cell_room.has(c):
+		return false
+	var ch := _ch(c)
+	if ch == "o":
+		return false
+	if ch == "S" and not secrets[cell_room[c]]["open"]:
+		return false
+	if (ch == "1" or ch == "2") and not gates[int(ch)]["open"]:
+		return false
+	return true
+
+
+## Moves the helper towards a spot over the map cells. true once he is there.
+func _helper_walk(goal: Vector3, delta: float, near: float) -> bool:
+	var node: Node3D = helper["node"]
+	var to := goal - node.position
+	to.y = 0
+	if to.length() <= near:
+		return true
+	var gc := _to_cell(goal)
+	helper["replan"] -= delta
+	if gc != helper["path_goal"] or helper["replan"] <= 0.0:
+		helper["path_goal"] = gc
+		helper["replan"] = 0.7
+		var from := _to_cell(node.position)
+		if not _helper_walkable(from):
+			from = _nearest_walkable(node.position)
+		var cells := _hero_bfs(from, gc, _helper_walkable) if _helper_walkable(gc) else []
+		var pts: Array = []
+		for i in range(1, cells.size() - 1):
+			pts.append(_cell_center(cells[i]))
+		helper["path"] = pts
+	var path: Array = helper["path"]
+	# skip path points that are already behind him
+	while not path.is_empty() and Vector2(path[0].x - node.position.x, path[0].z - node.position.z).length() < 0.45:
+		path.pop_front()
+	var next: Vector3 = goal if path.is_empty() else path[0]
+	var dir := next - node.position
+	dir.y = 0
+	var step: float = HELPER_SPEED[helper_level()] * delta
+	if dir.length() > 0.001:
+		node.position += dir.normalized() * minf(step, dir.length())
+		node.rotation.y = lerp_angle(node.rotation.y, atan2(dir.x, dir.z), minf(1.0, delta * 10.0))
+	helper["moving"] = true
+	return false
+
+
+func _helper_find_stain() -> Dictionary:
+	if tool == "":
+		return {}
+	var want: String = TOOLS[tool]["cleans"]
+	if helper_bag_count > 0 and helper_bag_kind != want:
+		return {}
+	var node: Node3D = helper["node"]
+	var best := {}
+	var best_d := INF
+	for s in stains:
+		if s["done"] or s.get("pending", false) or s["kind"] != want or s["normal"].y < 0.5:
+			continue
+		var c: Vector3 = s["center"]
+		if Vector2(c.x - player.position.x, c.z - player.position.z).length() > HELPER_RANGE:
+			continue
+		# leave the stain Ysabael is working on to her
+		if aim_hit and clean_held and c.distance_to(aim_pos) < 0.9:
+			continue
+		var d := node.position.distance_to(c)
+		if d < best_d:
+			best_d = d
+			best = s
+	return best
+
+
+## Nearest drop-off that takes what is in his bag.
+func _helper_find_drop() -> String:
+	var best := ""
+	var best_d := INF
+	for id in drop_pos:
+		if not DROPS.has(id) or not DROPS[id]["accepts"].has(helper_bag_kind):
+			continue
+		var d := Vector2(helper["node"].position.x, helper["node"].position.z).distance_to(drop_pos[id])
+		if d < best_d:
+			best_d = d
+			best = id
+	return best
+
+
+## When Ysabael delivers her bag and he carries the same kind of dirt, he hops over and delivers his too.
+func _helper_copy_deliver(id: String) -> void:
+	if helper.is_empty() or helper_bag_count == 0 or not DROPS[id]["accepts"].has(helper_bag_kind):
+		return
+	if helper["node"].position.distance_to(player.position) > 12.0:
+		return
+	helper["state"] = "deliver"
+	helper["drop"] = id
+	helper["target"] = {}
+
+
+func _update_helper(delta: float) -> void:
+	if helper.is_empty():
+		_update_helm_spot(delta)
+		return
+	var node: Node3D = helper["node"]
+	var body: Node3D = helper["body"]
+	helper["moving"] = false
+	helper["say_time"] -= delta
+	helper["say"].visible = helper["say_time"] > 0.0
+	helper["quip_cd"] -= delta
+	var lvl := helper_level()
+	# A hero nearby: hide in the helmet until they are gone.
+	var hero_near: bool = not hero.is_empty() and hero["node"].position.distance_to(node.position) < 14.0
+	if hero_near:
+		if helper["state"] != "hide":
+			helper["state"] = "hide"
+			_helper_say(D.HELPER_HIDE[rng.randi() % D.HELPER_HIDE.size()], 2.0)
+		body.scale = body.scale.lerp(Vector3(1.1, 0.35, 1.1), minf(1.0, delta * 8.0))
+		body.position.y = 0.0
+		return
+	if helper["state"] == "hide":
+		helper["state"] = "follow"
+		_helper_say("Ist er weg? ...Blubb!", 2.0)
+	# Lost? (Ysabael ran off far away): pop back next to her.
+	if node.position.distance_to(player.position) > 40.0 and helper["state"] != "deliver":
+		_poof(node.position + Vector3(0, 0.3, 0), Color(0.6, 1.0, 0.85), 10)
+		node.position = player.position + Vector3(sin(yaw), 0, cos(yaw)) * 1.2
+		if not cell_room.has(_to_cell(node.position)):
+			node.position = player.position
+		helper["path"] = []
+		_poof(node.position + Vector3(0, 0.3, 0), Color(0.6, 1.0, 0.85), 10)
+	var cap: int = HELPER_BAG[lvl]
+	match helper["state"]:
+		"follow":
+			var behind := player.position + Vector3(sin(yaw), 0, cos(yaw)) * 1.3 + Vector3(cos(yaw), 0, -sin(yaw)) * 0.6
+			if not cell_room.has(_to_cell(behind)):
+				behind = player.position
+			if node.position.distance_to(player.position) > 2.2:
+				_helper_walk(behind, delta, 0.3)
+			helper["look"] -= delta
+			if helper["look"] <= 0.0:
+				helper["look"] = 0.35
+				if helper_bag_count >= cap:
+					helper["state"] = "deliver"
+					helper["drop"] = ""
+					_helper_say(D.HELPER_DELIVER[rng.randi() % D.HELPER_DELIVER.size()])
+				else:
+					var s := _helper_find_stain()
+					if not s.is_empty():
+						helper["target"] = s
+						helper["state"] = "work"
+						helper["idle"] = 0.0
+					elif helper_bag_count > 0:
+						# nothing left to do with this kind (or Ysabael switched tools): bring the bag away
+						helper["idle"] += 0.35
+						if helper["idle"] > 6.0 or (tool != "" and TOOLS[tool]["cleans"] != helper_bag_kind):
+							helper["state"] = "deliver"
+							helper["drop"] = ""
+							helper["idle"] = 0.0
+		"work":
+			var s: Dictionary = helper["target"]
+			var want: String = TOOLS[tool]["cleans"] if tool != "" else ""
+			if s.is_empty() or s["done"] or s["kind"] != want or Vector2(s["center"].x - player.position.x, s["center"].z - player.position.z).length() > HELPER_RANGE + 3.0:
+				helper["state"] = "follow"
+				helper["target"] = {}
+			else:
+				# work on the blob closest to him, one after the other
+				var nearest := {}
+				var nd := INF
+				for b in s["blobs"]:
+					var d := Vector2(b["pos"].x - node.position.x, b["pos"].z - node.position.z).length()
+					if d < nd:
+						nd = d
+						nearest = b
+				if nearest.is_empty():
+					_helper_finish(s)
+				elif _helper_walk(nearest["pos"], delta, 0.32 + nearest["r"]):
+					var to: Vector3 = nearest["pos"] - node.position
+					node.rotation.y = lerp_angle(node.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 10.0))
+					nearest["hp"] -= HELPER_RATE[lvl] * delta
+					nearest["hit"] = 0.12
+					helper["working"] = true
+					if rng.randf() < delta * 6.0:
+						_spark(nearest["pos"] + Vector3(0, 0.08, 0), Color(0.8, 1.0, 0.95))
+					if nearest["hp"] <= 0.0:
+						s["blobs"].erase(nearest)
+						if is_instance_valid(nearest["node"]):
+							nearest["node"].queue_free()
+						_poof(nearest["pos"] + Vector3(0, 0.05, 0), DIRT[s["kind"]]["color"], 4)
+						if s["blobs"].is_empty():
+							_helper_finish(s)
+		"deliver":
+			if helper_bag_count == 0:
+				helper["state"] = "follow"
+			else:
+				if helper["drop"] == "" or not drop_pos.has(helper["drop"]):
+					helper["drop"] = _helper_find_drop()
+				var id: String = helper["drop"]
+				if id == "":
+					helper["state"] = "follow"
+				else:
+					var dp: Vector2 = drop_pos[id]
+					if _helper_walk(Vector3(dp.x, 0, dp.y), delta, 1.4):
+						_helper_deliver(id)
+	# idle chatter
+	if helper["quip_cd"] <= 0.0:
+		helper["quip_cd"] = rng.randf_range(14.0, 24.0)
+		if node.position.distance_to(player.position) < 8.0:
+			_helper_say(D.HELPER_QUIPS[rng.randi() % D.HELPER_QUIPS.size()])
+	# hopping and squishing
+	var working: bool = helper.get("working", false)
+	helper["working"] = false
+	helper["phase"] += delta * (11.0 if helper["moving"] else (16.0 if working else 2.5))
+	var ph: float = helper["phase"]
+	var hop := absf(sin(ph * 0.5))
+	if helper["moving"]:
+		body.position.y = hop * 0.22
+		body.scale = body.scale.lerp(Vector3(1.0 - hop * 0.08, 1.0 + hop * 0.12, 1.0 - hop * 0.08), minf(1.0, delta * 14.0))
+	elif working:
+		body.position.y = 0.0
+		body.scale = body.scale.lerp(Vector3(1.0 + hop * 0.12, 1.0 - hop * 0.16, 1.0 + hop * 0.12), minf(1.0, delta * 18.0))
+	else:
+		body.position.y = lerpf(body.position.y, 0.0, minf(1.0, delta * 10.0))
+		body.scale = body.scale.lerp(Vector3(1.0 + sin(ph) * 0.03, 1.0 - sin(ph) * 0.04, 1.0 + sin(ph) * 0.03), minf(1.0, delta * 8.0))
+		var to := player.position - node.position
+		node.rotation.y = lerp_angle(node.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 4.0))
+
+
+## A stain the helper finished goes into his own little bag.
+func _helper_finish(s: Dictionary) -> void:
+	helper["state"] = "follow"
+	helper["target"] = {}
+	if s["done"]:
+		return
+	s["done"] = true
+	done_ids[s["id"]] = true
+	helper_bag_kind = s["kind"]
+	helper_bag_count += 1
+	var p: Vector3 = s["center"] + s["normal"] * 0.15
+	_float_text(p + Vector3(0, 0.3, 0), "Blubb! (%d/%d)" % [helper_bag_count, HELPER_BAG[helper_level()]], Color(0.6, 1.0, 0.8), 0.9)
+	_poof(p, Color(0.7, 1.0, 0.9), 6)
+	s["root"].queue_free()
+	_check_room(s["room"], true)
+	_check_gates(true)
+	_save()
+
+
+func _helper_deliver(id: String) -> void:
+	var gain := helper_bag_count * MANA_PER_UNIT
+	mana += gain
+	var p: Vector3 = drop_nodes[id].global_position + Vector3(0, 1.2, 0)
+	_float_text(p + Vector3(0, 0.2, 0), "+%d Mana vom Helm-Schleim" % gain, Color(0.6, 1.0, 0.8), 1.1)
+	_poof(p, DIRT[helper_bag_kind]["color"], 12)
+	_helper_say("Abgeliefert! Blubb!", 2.0)
+	helper_bag_kind = ""
+	helper_bag_count = 0
+	helper["state"] = "follow"
+	helper["drop"] = ""
+	_save()
+
+
+func _update_helm_spot(delta: float) -> void:
+	if not is_instance_valid(helm_spot):
+		return
+	var helm: Node3D = helm_spot.get_meta("helm")
+	var eyes: Node3D = helm_spot.get_meta("eyes")
+	helm_wobble -= delta
+	if helm_wobble <= 0.0:
+		helm_wobble = rng.randf_range(3.0, 7.0)
+		var tw := create_tween()
+		for i in 3:
+			tw.tween_property(helm, "rotation:z", 0.25, 0.07)
+			tw.tween_property(helm, "rotation:z", -0.25, 0.07)
+		tw.tween_property(helm, "rotation:z", 0.0, 0.07)
+	# the eyes peek out now and then
+	eyes.visible = fmod(t, 5.0) < 2.2
