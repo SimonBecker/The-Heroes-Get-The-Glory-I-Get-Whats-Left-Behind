@@ -46,6 +46,7 @@ const HERO_TITLE := [
 ]
 
 const GODDESS_INTRO := "Willkommen, liebe Dungeon-Hüterin! Ich bin Lumina, Göttin dieses Dungeons. Diese Isekai-Helden hinterlassen immer so ein Chaos... Fahr mit der Maus über den Dreck, um aufzuräumen, damit ich neue Monster einräumen kann!"
+const GODDESS_INTRO_3D := "Willkommen, liebe Dungeon-Hüterin! Ich bin Lumina, Göttin dieses Dungeons. Diese Isekai-Helden hinterlassen immer so ein Chaos... Lauf mit WASD oder den Pfeiltasten herum (oder halte die Maustaste gedrückt), dein Besen putzt alles in deiner Nähe weg. Mit dem Mausrad kannst du zoomen."
 const GODDESS_LINES := [
 	"Blitzblank! Die Monster werden sich hier wie zu Hause fühlen~",
 	"Wundervoll! Dann räume ich mal ein paar frische Monster ein...",
@@ -55,3 +56,17 @@ const GODDESS_LINES := [
 	"Ein Dungeon, so glänzend wie mein Heiligenschein!",
 	"Die Gilde der Dungeon-Göttinnen wird neidisch sein~",
 ]
+
+
+## Short number format for the UI: 7.5, 420, 12.3K, 4.1M ...
+static func fmt(v: float) -> String:
+	if v < 10.0 and not is_equal_approx(v, roundf(v)):
+		return "%.1f" % v
+	if v < 1000.0:
+		return str(int(v))
+	var units := ["K", "M", "B", "T", "Qa", "Qi"]
+	var i := -1
+	while v >= 1000.0 and i < units.size() - 1:
+		v /= 1000.0
+		i += 1
+	return str(snappedf(v, 0.1)) + units[i]

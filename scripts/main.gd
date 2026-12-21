@@ -1,9 +1,15 @@
-extends Node2D
+extends Node
 ## Game state, upgrades, UI and saving.
+## Shared by the 2D version (main.tscn) and the 3D test version (main_3d.tscn, see main_3d.gd),
+## which only swap out the dungeon node and a few layout details.
 
 const Data := preload("res://scripts/game_data.gd")
 const Dungeon := preload("res://scripts/dungeon.gd")
-const SAVE_PATH := "user://savegame.json"
+
+var save_path := "user://savegame.json"
+# Scene and button label for switching between the 2D and the 3D version.
+var other_scene := "res://main_3d.tscn"
+var other_scene_label := "3D-Version testen"
 
 const C_BG := Color(0.18, 0.15, 0.24, 0.96)
 const C_ACCENT := Color(0.98, 0.78, 0.92)
@@ -18,7 +24,7 @@ var levels := {}
 var hero_name := ""
 var seen_intro := false
 
-var dungeon: Dungeon
+var dungeon  # dungeon.gd (2D) or dungeon_3d.gd (3D); both offer the same signals and methods
 var floor_label: Label
 var hero_label: Label
 var mana_label: Label
@@ -38,7 +44,7 @@ func _ready() -> void:
 	for u in Data.UPGRADES:
 		levels[u["id"]] = 0
 	_load()
-	dungeon = Dungeon.new()
+	dungeon = _create_dungeon()
 	add_child(dungeon)
 	dungeon.debris_cleaned.connect(_on_debris_cleaned)
 	dungeon.room_cleared.connect(_on_room_cleared)
@@ -50,10 +56,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	mana_label.text = Dungeon._fmt(mana) + " Mana"
+	mana_label.text = Data.fmt(mana) + " Mana"
 	dungeon.orb_target = mana_label.get_global_rect().get_center()
 	if dungeon.state == "cleaning" or dungeon.state == "hero":
-		var left := dungeon.remaining()
+		var left: int = dungeon.remaining()
 		room_total = maxi(room_total, left)
 		var pct := 100.0 * (1.0 - float(left) / float(maxi(room_total, 1)))
 		progress.value = pct
@@ -74,7 +80,7 @@ func _begin_goddess(intro: bool) -> void:
 	progress.value = 100
 	progress_label.text = "Blitzblank!"
 	_update_header()
-	var text: String = Data.GODDESS_INTRO if intro else Data.GODDESS_LINES[randi() % Data.GODDESS_LINES.size()]
+	var text: String = _intro_text() if intro else Data.GODDESS_LINES[randi() % Data.GODDESS_LINES.size()]
 	_show_bubble("Göttin Lumina", text)
 
 
@@ -105,7 +111,7 @@ func _on_room_cleared() -> void:
 	total_mana += bonus
 	heroes_survived += 1
 	floor_num += 1
-	_show_toast("Raum sauber! Göttlicher Bonus: +%s Mana" % Dungeon._fmt(bonus))
+	_show_toast("Raum sauber! Göttlicher Bonus: +%s Mana" % Data.fmt(bonus))
 	_save()
 	_begin_goddess(false)
 
@@ -114,6 +120,26 @@ func _on_debris_cleaned(_pos: Vector2, value: float) -> void:
 	mana += value
 	total_mana += value
 	items_cleaned += 1
+
+
+# ---------------------------------------------------------------- overridable by the 3D version
+
+func _create_dungeon() -> Node:
+	return Dungeon.new()
+
+
+## Screen area showing the dungeon; the action button, speech bubble and toasts are placed in it.
+func _stage_rect() -> Rect2:
+	return dungeon.room
+
+
+func _intro_text() -> String:
+	return Data.GODDESS_INTRO
+
+
+func _switch_version() -> void:
+	_save()
+	get_tree().change_scene_to_file(other_scene)
 
 
 # ---------------------------------------------------------------- upgrades
@@ -156,9 +182,9 @@ func _refresh_buttons() -> void:
 			b.disabled = true
 		else:
 			var c := _cost(u)
-			b.text = "%s  · Stufe %d\n%s\nKosten: %s Mana" % [u["name"], lvl, u["desc"], Dungeon._fmt(c)]
+			b.text = "%s  · Stufe %d\n%s\nKosten: %s Mana" % [u["name"], lvl, u["desc"], Data.fmt(c)]
 			b.disabled = mana < c
-	stats_label.text = "Aufgeräumte Teile: %d\nÜberstandene Helden: %d\nMana gesamt: %s" % [items_cleaned, heroes_survived, Dungeon._fmt(total_mana)]
+	stats_label.text = "Aufgeräumte Teile: %d\nÜberstandene Helden: %d\nMana gesamt: %s" % [items_cleaned, heroes_survived, Data.fmt(total_mana)]
 
 
 # ---------------------------------------------------------------- UI
@@ -280,6 +306,13 @@ func _build_ui() -> void:
 	stats_label.add_theme_font_size_override("font_size", 13)
 	stats_label.add_theme_color_override("font_color", Color(0.78, 0.74, 0.86))
 	vb.add_child(stats_label)
+	if other_scene != "":
+		var sw := Button.new()
+		sw.text = other_scene_label
+		sw.add_theme_font_size_override("font_size", 13)
+		sw.focus_mode = Control.FOCUS_NONE
+		sw.pressed.connect(_switch_version)
+		vb.add_child(sw)
 
 	# Big action button (let the next hero in)
 	action_button = Button.new()
@@ -288,7 +321,7 @@ func _build_ui() -> void:
 	action_button.add_theme_stylebox_override("hover", _panel_style(Color(0.95, 0.55, 0.75), 16))
 	action_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.7, 0.35, 0.55), 16))
 	action_button.size = Vector2(300, 56)
-	action_button.position = Vector2(dungeon.room.get_center().x - 150, dungeon.room.end.y - 90)
+	action_button.position = Vector2(_stage_rect().get_center().x - 150, _stage_rect().end.y - 90)
 	action_button.focus_mode = Control.FOCUS_NONE
 	action_button.pressed.connect(_on_action_pressed)
 	action_button.visible = false
@@ -302,7 +335,7 @@ func _build_ui() -> void:
 	bsb.content_margin_top = 12
 	bsb.content_margin_bottom = 12
 	bubble.add_theme_stylebox_override("panel", bsb)
-	bubble.position = Vector2(dungeon.room.get_center().x - 290, dungeon.room.position.y + 250)
+	bubble.position = Vector2(_stage_rect().get_center().x - 290, _stage_rect().position.y + 250)
 	bubble.size = Vector2(580, 0)
 	bubble.custom_minimum_size = Vector2(580, 0)
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -319,8 +352,8 @@ func _build_ui() -> void:
 	toast.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.16))
 	toast.add_theme_constant_override("outline_size", 6)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast.position = Vector2(dungeon.room.position.x, dungeon.room.end.y - 46)
-	toast.size = Vector2(dungeon.room.size.x, 30)
+	toast.position = Vector2(_stage_rect().position.x, _stage_rect().end.y - 46)
+	toast.size = Vector2(_stage_rect().size.x, 30)
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast)
 
@@ -355,15 +388,15 @@ func _save() -> void:
 		"mana": mana, "total_mana": total_mana, "floor": floor_num, "heroes": heroes_survived,
 		"items": items_cleaned, "levels": levels, "seen_intro": seen_intro, "version": 1,
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
 
 
 func _load() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(save_path, FileAccess.READ)
 	if not f:
 		return
 	var data = JSON.parse_string(f.get_as_text())
