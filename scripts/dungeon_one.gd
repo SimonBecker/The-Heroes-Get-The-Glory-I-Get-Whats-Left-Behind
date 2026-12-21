@@ -1037,21 +1037,65 @@ func _add_blob(s: Dictionary, local: Vector3, r: float, rr: RandomNumberGenerato
 	node.rotation.y = rr.randf() * TAU
 	root.add_child(node)
 	if s["kind"] == "dust":
-		var look: Dictionary = D.DUST_LOOKS.get(s["look"], D.DUST_LOOKS["staub"])
-		var col: Color = look["a"].lerp(look["b"], rr.randf())
-		var flags := "glow" if s["look"] == "glitzer" and rr.randf() < 0.4 else ""
-		_part(node, m_sphere, col, Vector3(0, r * 0.2, 0), Vector3(r * 2.0, r * 0.9, r * 2.0), Vector3.ZERO, flags)
-		if r > 0.08 and look["rock"]:
-			_part(node, m_box, Color(0.5, 0.5, 0.52), Vector3(r * 0.3, r * 0.45, -r * 0.2), Vector3.ONE * r * 0.7, Vector3(0.4, 0.7, 0.2))
-		elif r > 0.08 and s["look"] == "kuchen":
-			_part(node, m_sphere, Color(0.95, 0.25, 0.35), Vector3(r * 0.3, r * 0.5, -r * 0.2), Vector3.ONE * r * 0.55)
+		_dust_blob(node, s["look"], r, rr)
 	else:
-		var col := Color(0.42, 0.88, 0.38, 0.82).lerp(Color(0.6, 0.98, 0.5, 0.82), rr.randf())
+		# Slime: glossy, see-through puddle with a shine and a few bubbles, so it never looks like dry dirt.
+		var col := Color(0.42, 0.88, 0.38, 0.8).lerp(Color(0.6, 0.98, 0.5, 0.8), rr.randf())
 		_part(node, m_sphere, col, Vector3.ZERO, Vector3(r * 2.0, r * 0.55, r * 2.0), Vector3.ZERO, "slime", false)
-		if r > 0.15:
-			_part(node, m_sphere, Color(0.9, 1.0, 0.85, 0.7), Vector3(-r * 0.3, r * 0.2, -r * 0.25), Vector3(r * 0.4, r * 0.15, r * 0.3), Vector3.ZERO, "glow", false)
+		_part(node, m_sphere, Color(0.92, 1.0, 0.88, 0.75), Vector3(-r * 0.3, r * 0.2, -r * 0.25), Vector3(r * 0.45, r * 0.12, r * 0.3), Vector3.ZERO, "glow", false)
+		for i in (2 if r > 0.12 else 1):
+			var bp := Vector3(rr.randf_range(-0.5, 0.5) * r, r * 0.22, rr.randf_range(-0.5, 0.5) * r)
+			_part(node, m_sphere, Color(0.75, 1.0, 0.7, 0.55), bp, Vector3.ONE * r * rr.randf_range(0.22, 0.38), Vector3.ZERO, "slime", false)
 	var hp: float = DIRT[s["kind"]]["hp"] * (1.6 if r > 0.15 else 1.0)
 	s["blobs"].append({"pos": root.to_global(local), "local": local, "r": r, "hp": hp, "max_hp": hp, "node": node, "hit": 0.0, "grow": 0.0})
+
+
+## Dry dirt the broom sweeps up. Every look has its own shapes (rubble, glitter flakes, crumbs, noodles, fur),
+## all matte and lying flat on a dusty patch, so it can't be mistaken for shiny slime.
+func _dust_blob(node: Node3D, look_id: String, r: float, rr: RandomNumberGenerator) -> void:
+	var look: Dictionary = D.DUST_LOOKS.get(look_id, D.DUST_LOOKS["staub"])
+	var a: Color = look["a"]
+	var b: Color = look["b"]
+	# thin grey dust film on the floor, then the pieces on top
+	_part(node, m_cyl, Color(0.3, 0.27, 0.27, 0.32), Vector3(0, 0.004, 0), Vector3(r * 1.9, 0.01, r * 1.7), Vector3(0, rr.randf() * TAU, 0), "", false)
+	var n := 3 + int(r * 22.0)
+	if r > 0.14 and look["rock"]:
+		# the big piece in the middle is a small rubble heap
+		var heap := a.lerp(Color(0.5, 0.48, 0.5), 0.4)
+		_part(node, m_cone, heap.darkened(0.1), Vector3(0, r * 0.3, 0), Vector3(r * 1.5, r * 0.6, r * 1.4), Vector3(0, rr.randf() * TAU, 0), "", false)
+		for i in 4:
+			var ang := i * TAU / 4.0 + rr.randf_range(-0.4, 0.4)
+			_part(node, m_box, heap.lerp(b, rr.randf()), Vector3(cos(ang) * r * 0.3, r * 0.35, sin(ang) * r * 0.3), Vector3.ONE * r * rr.randf_range(0.35, 0.55), Vector3(rr.randf(), rr.randf() * TAU, rr.randf()), "", false)
+	if look_id == "glitzer":
+		n *= 2
+	for i in n:
+		var ang := rr.randf() * TAU
+		var d := rr.randf_range(0.0, 0.75) * r
+		var p := Vector3(cos(ang) * d, 0, sin(ang) * d)
+		var col := a.lerp(b, rr.randf())
+		var rot := Vector3(rr.randf_range(-0.5, 0.5), rr.randf() * TAU, rr.randf_range(-0.5, 0.5))
+		match look_id:
+			"glitzer":
+				var sz := rr.randf_range(0.035, 0.07)
+				_part(node, m_box, col, p + Vector3(0, 0.02, 0), Vector3(sz, 0.008, sz), rot * 2.0, "glow" if rr.randf() < 0.5 else "metal", false)
+			"kuchen":
+				var sz := r * rr.randf_range(0.25, 0.45)
+				_part(node, m_box, Color(0.98, 0.88, 0.68).lerp(Color(1.0, 0.95, 0.9), rr.randf()), p + Vector3(0, sz * 0.4, 0), Vector3(sz, sz * 0.8, sz), rot, "", false)
+				if rr.randf() < 0.3:
+					_part(node, m_sphere, Color(0.95, 0.25, 0.35), p + Vector3(0, sz, 0), Vector3.ONE * sz * 0.6)
+			"nudeln":
+				_part(node, m_torus, col, p + Vector3(0, 0.012, 0), Vector3.ONE * r * rr.randf_range(0.3, 0.5), Vector3(rr.randf_range(-0.2, 0.2), rr.randf() * TAU, 0), "", false)
+			"fell":
+				var sz := r * rr.randf_range(0.35, 0.6)
+				_part(node, m_sphere, col, p + Vector3(0, sz * 0.25, 0), Vector3(sz * 1.4, sz * 0.5, sz), rot, "", false)
+			_:
+				# rubble: sharp stone chips and pebbles in the dust
+				var sz := r * rr.randf_range(0.4, 0.8)
+				var stone := col.lerp(Color(0.5, 0.48, 0.5), 0.45)
+				if rr.randf() < 0.65:
+					_part(node, m_box, stone, p + Vector3(0, sz * 0.3, 0), Vector3(sz, sz * rr.randf_range(0.5, 0.8), sz * rr.randf_range(0.6, 1.0)), rot, "", false)
+				else:
+					_part(node, m_sphere, stone.darkened(0.1), p + Vector3(0, sz * 0.2, 0), Vector3(sz, sz * 0.6, sz * 0.85), rot, "", false)
 
 
 ## A single thing the hero left behind. It is one "blob" that the Greifzange picks up.
@@ -2478,7 +2522,8 @@ func _build_portal() -> void:
 	pl.position = Vector3(0, 1.2, 0.6)
 	portal.add_child(pl)
 	drop_nodes["portal"] = portal
-	_sign(portal.position + Vector3(0, 2.25, 0), "Abgabe-Portal\nStaub & Schleim", Vector3.ZERO, Color(0.85, 0.7, 1.0))
+	var ps := _sign(portal.position + Vector3(0, 2.25, 0), "Abgabe-Portal\nStaub & Schleim", Vector3.ZERO, Color(0.85, 0.7, 1.0))
+	ps.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y  # always faces Ysabael, so the text is never mirrored
 	_collider(portal.position + Vector3(0, 1.0, 0), Vector3(1.4, 2.0, 0.4), "portal")
 	drop_pos["portal"] = Vector2(portal.position.x, portal.position.z)
 
