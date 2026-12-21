@@ -159,6 +159,7 @@ var lumina_away := 0.0  # > 0: she is visiting Ysabael somewhere, then she goes 
 var summon_ring: Node3D
 var summon_light: OmniLight3D
 var hero := {}  # empty while no hero is in the dungeon
+var camp_mess: Array = []  # Rüstella's armor and sword in the base camp, they appear when she runs through
 var hero_banner: Label
 var talk_panel: PanelContainer
 var talk_title: Label
@@ -224,6 +225,8 @@ func _ready() -> void:
 	_spawn_dirt()
 	_apply_progress()
 	first_run_pending = not has_save
+	if first_run_pending:
+		_prepare_first_run()
 	if has_save:
 		_say("Willkommen zurück, Ysabael! Der Dungeon wartet. (Held Nummer %d war zuletzt hier.)\n\n(Klick ins Bild, um weiterzuputzen. M zeigt die große Karte.)" % run, 0.0)
 	else:
@@ -1404,7 +1407,14 @@ func _update_ui(delta: float) -> void:
 		var info: Dictionary = D.ROOMS[current_room]
 		if info.has("dirt"):
 			var left := room_left(current_room)
-			room_label.text = info["name"] + "  ·  " + ("blitzblank!" if left == 0 else "noch %d Flecken" % left)
+			var waiting := 0
+			for st in stains:
+				if st["room"] == current_room and st.get("pending", false):
+					waiting += 1
+			if waiting == left and left > 0:
+				room_label.text = info["name"] + "  ·  noch sauber (der Held kommt erst)"
+			else:
+				room_label.text = info["name"] + "  ·  " + ("blitzblank!" if left == 0 else "noch %d Flecken" % (left - waiting))
 		else:
 			room_label.text = info["name"] + "  ·  Geheimraum!"
 	var parts: Array = []
@@ -2396,12 +2406,12 @@ func _build_base_camp() -> void:
 	_sign(Vector3(2.8, 2.85, z1 - 0.05), "Siegel der Göttin", Vector3(0, PI, 0), Color(1.0, 0.92, 0.6))
 	blocked.append(Vector3(2.8, z1 - 0.5, 1.0))
 
-	# Rüstella was here: discarded armor and a sword stuck in the wall
-	_part(self, m_box, Color(0.75, 0.75, 0.8), Vector3(6.3, 0.15, -5.2), Vector3(0.5, 0.3, 0.35), Vector3(0.2, 0.5, 0.3), "metal")
-	_part(self, m_sphere, Color(0.75, 0.75, 0.8), Vector3(5.7, 0.14, -5.4), Vector3(0.36, 0.3, 0.36), Vector3.ZERO, "metal")
+	# Rüstella was here: discarded armor and a sword stuck in the wall (only after her first run)
+	camp_mess.append(_part(self, m_box, Color(0.75, 0.75, 0.8), Vector3(6.3, 0.15, -5.2), Vector3(0.5, 0.3, 0.35), Vector3(0.2, 0.5, 0.3), "metal"))
+	camp_mess.append(_part(self, m_sphere, Color(0.75, 0.75, 0.8), Vector3(5.7, 0.14, -5.4), Vector3(0.36, 0.3, 0.36), Vector3.ZERO, "metal"))
 	blocked.append(Vector3(6.0, -5.3, 0.7))
-	_part(self, m_box, Color(0.8, 0.8, 0.85), Vector3(-3.0, 2.3, z0 + 0.35), Vector3(0.06, 0.06, 0.8), Vector3(0.35, 0.2, 0), "metal")
-	_part(self, m_box, Color(0.55, 0.35, 0.2), Vector3(-3.0, 2.15, z0 + 0.73), Vector3(0.3, 0.06, 0.06), Vector3(0.35, 0.2, 0))
+	camp_mess.append(_part(self, m_box, Color(0.8, 0.8, 0.85), Vector3(-3.0, 2.3, z0 + 0.35), Vector3(0.06, 0.06, 0.8), Vector3(0.35, 0.2, 0), "metal"))
+	camp_mess.append(_part(self, m_box, Color(0.55, 0.35, 0.2), Vector3(-3.0, 2.15, z0 + 0.73), Vector3(0.3, 0.06, 0.06), Vector3(0.35, 0.2, 0)))
 	_sign(Vector3(0.5, 2.6, z0 + 0.4), "Zum Dungeon  ↑", Vector3.ZERO, Color(0.95, 0.85, 0.7))
 
 
@@ -3377,6 +3387,7 @@ func _start_hero_run() -> void:
 	hero["fight"] = []
 	hero["armor_set"] = 0
 	hero["flashed"] = {}
+	_hero_enter_room("B")  # the base camp monsters get it first
 	# Every stain that is still there now appears only when the hero runs past it.
 	for s in stains:
 		if not s["done"]:
@@ -3408,10 +3419,35 @@ func _reveal(s: Dictionary) -> void:
 		_poof(s["center"] + Vector3(0, 0.1, 0), _stain_color(s), 4)
 
 
+## A brand new dungeon before the very first hero: every monster at home, the boss on his feet,
+## no dirt anywhere. Rüstella's run makes the mess.
+func _prepare_first_run() -> void:
+	for letter in D.ROOM_ORDER:
+		for m in D.ROOMS[letter]["monsters"]:
+			for i in m[1]:
+				_spawn_monster(m[0], letter, false)
+	_boss_stand_up(false)
+	for s in stains:
+		if not s["done"]:
+			s["pending"] = true
+			s["root"].visible = false
+	for n: Node3D in camp_mess:
+		n.visible = false
+
+
+func _show_camp_mess() -> void:
+	for n: Node3D in camp_mess:
+		if not n.visible:
+			n.visible = true
+			_poof(n.global_position, Color(0.8, 0.8, 0.85), 6)
+
+
 func _reveal_room(letter: String) -> void:
 	for s in stains:
 		if s.get("pending", false) and (letter == "" or s["room"] == letter):
 			_reveal(s)
+	if letter == "B":
+		_show_camp_mess()
 
 
 func _update_hero(delta: float) -> void:
@@ -3429,7 +3465,7 @@ func _update_hero(delta: float) -> void:
 		"arrive", "pause":
 			hero["wait"] -= delta
 			if hero["wait"] <= 0.0:
-				hero["state"] = "run"
+				hero["state"] = "fight" if not hero["fight"].is_empty() else "run"
 				if hero["i"] == 0:
 					_hero_say(h["quips"][0])
 					_hero_quip_effect(h["quips"][0])
@@ -3472,7 +3508,7 @@ func _update_hero(delta: float) -> void:
 					tw.tween_property(boss_body, "scale", Vector3(1.3, 0.2, 1.3), 0.12)
 					tw.tween_property(boss_body, "scale", Vector3(1.15, 0.38, 1.15), 0.3)
 				_poof(boss.position + Vector3(0, 1.2, 0), Color(0.6, 1.0, 0.6), 30)
-				_float_text(boss.position + Vector3(0, 3.0, 0), "EIN SCHLAG!", Color(1.0, 0.5, 0.4), 2.0)
+				_float_text(boss.position + Vector3(0, 3.0, 0), "999.999 SCHADEN! EIN SCHLAG!", Color(1.0, 0.5, 0.4), 2.0)
 				_hero_say(h["boss"], 3.5)
 				_reveal_room("X")
 				hero["state"] = "leave"
@@ -3598,7 +3634,9 @@ func _hero_strike(m: Dictionary) -> void:
 	_poof(p, Color(0.85, 0.7, 1.0), 16)
 	for i in 10:
 		_spark(p + Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.2, 0.4), rng.randf_range(-0.4, 0.4)), Color(1.0, 1.0, 0.8))
-	_float_text(p + Vector3(0, 0.5, 0), "besiegt!", Color(1.0, 0.6, 0.5), 1.1)
+	# Heroes are hopelessly overpowered for this dungeon (very isekai).
+	var dmg := ["9999 Schaden!", "ÜBERKILL!", "Mit dem kleinen Finger!", "Kritisch! (wie immer)", "Ein Schlag!"]
+	_float_text(p + Vector3(0, 0.5, 0), dmg[rng.randi() % dmg.size()], Color(1.0, 0.6, 0.5), 1.1)
 	m["node"].queue_free()
 	monsters.erase(m)
 
@@ -3615,6 +3653,13 @@ func _end_hero_run() -> void:
 	tw.tween_callback(node.queue_free)
 	hero = {}
 	_reveal_room("")
+	_show_camp_mess()
+	# Monsters the hero somehow missed run away too: their rooms are a mess now.
+	for m in monsters.duplicate():
+		if room_left(m["room"]) > 0:
+			_poof(m["node"].position + Vector3(0, 0.4, 0), Color(0.85, 0.7, 1.0), 8)
+			m["node"].queue_free()
+			monsters.erase(m)
 	_redraw_map()
 	_say(h["done"] + "\n\nJetzt bist du dran, Ysabael. Ran an den Dreck!", 9.0)
 	_save()
