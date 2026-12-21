@@ -60,6 +60,12 @@ const DROPS := {
 	"portal": {"name": "Abgabe-Portal", "accepts": ["dust", "slime"], "into": "ins Abgabe-Portal"},
 }
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+const DIRS8 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1)]
+
+const LUMINA_HOME := Vector3(4.4, 0, 4.5)  # in the base camp, right next to her seal
+const SUMMON_POS := Vector3(4.5, 0, -3.0)  # the heroes' summoning circle in the base camp
+const HERO_ROUTE := ["V", "K", "F", "T", "W", "X"]  # rooms a hero storms through, in this order
+const HERO_REVEAL := 3.6  # dirt appears where the hero runs past
 
 var rng := RandomNumberGenerator.new()  # effects, smearing, monsters
 var gen := RandomNumberGenerator.new()  # dirt placement, seeded so a saved game gets the same dirt back
@@ -78,9 +84,10 @@ var run := 1  # how many heroes went through so far
 var done_ids := {}  # ids of cleaned stains (from the save file)
 var album: Array = []
 var has_save := false
-var start_pos := Vector3(-3.0, 0, 3.6)
-var start_yaw := PI / 2
+var start_pos := Vector3(-3.0, 0, 1.0)
+var start_yaw := -PI / 2  # looking at Lumina and the summoning circle
 var all_clean := false
+var first_run_pending := false  # a brand new game starts with Rüstella storming through
 
 # map
 var cell_room := {}  # Vector2i -> room letter (pillars and doors belong to a neighboring room, secret walls to their secret room)
@@ -144,6 +151,21 @@ var label_next := 0
 var cull_timer := 0.0
 var save_timer := 0.0
 
+# Lumina in person, and the hero who is storming through right now
+var lumina: Node3D
+var lumina_body: Node3D
+var lumina_name: Label3D
+var lumina_away := 0.0  # > 0: she is visiting Ysabael somewhere, then she goes home
+var summon_ring: Node3D
+var summon_light: OmniLight3D
+var hero := {}  # empty while no hero is in the dungeon
+var hero_banner: Label
+var talk_panel: PanelContainer
+var talk_title: Label
+var talk_text: Label
+var talk_box: VBoxContainer
+var gossip_next := 0
+
 # UI
 var ui: Control
 var crosshair: Control
@@ -188,6 +210,8 @@ func _ready() -> void:
 	_build_environment()
 	_build_level()
 	_build_base_camp()
+	_build_lumina()
+	_build_summon_circle()
 	_build_decor()
 	_build_gates()
 	_build_secrets()
@@ -196,8 +220,10 @@ func _ready() -> void:
 	_build_player()
 	_build_effects()
 	_build_ui()
+	_build_talk_ui()
 	_spawn_dirt()
 	_apply_progress()
+	first_run_pending = not has_save
 	if has_save:
 		_say("Willkommen zurück, Ysabael! Der Dungeon wartet. (Held Nummer %d war zuletzt hier.)\n\n(Klick ins Bild, um weiterzuputzen. M zeigt die große Karte.)" % run, 0.0)
 	else:
@@ -215,7 +241,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
-				if shelf_panel.visible:
+				if _menu_open():
 					return
 				if intro_open:
 					_close_intro()
@@ -233,14 +259,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				if shelf_panel.visible:
+				if talk_panel.visible:
+					_close_talk()
+				elif shelf_panel.visible:
 					_close_shelf()
 				elif bigmap_open:
 					bigmap_open = false
 				else:
 					set_mouse_look(false)
 			KEY_E, KEY_F:
-				if shelf_panel.visible:
+				if talk_panel.visible:
+					_close_talk()
+				elif shelf_panel.visible:
 					_close_shelf()
 				elif aim_use != "":
 					_use(aim_use)
@@ -253,7 +283,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_M, KEY_TAB:
 				bigmap_open = not bigmap_open
 			KEY_R:
-				if all_clean:
+				if all_clean and hero.is_empty():
 					_next_hero()
 
 
@@ -274,7 +304,7 @@ func _physics_process(delta: float) -> void:
 	var key := func(k: Key) -> float: return 1.0 if Input.is_physical_key_pressed(k) else 0.0
 	var fwd: float = 0.0
 	var side: float = 0.0
-	if not shelf_panel.visible:
+	if not _menu_open():
 		fwd = key.call(KEY_W) + key.call(KEY_UP) - key.call(KEY_S) - key.call(KEY_DOWN)
 		side = key.call(KEY_D) - key.call(KEY_A)
 		var turn: float = key.call(KEY_LEFT) - key.call(KEY_RIGHT)
@@ -321,7 +351,7 @@ func _process(delta: float) -> void:
 	t += delta
 	_update_camera(delta)
 	_update_room()
-	var can_work := clean_held and mouse_captured() and not shelf_panel.visible and tool != "" and aim_hit
+	var can_work := clean_held and mouse_captured() and not _menu_open() and tool != "" and aim_hit
 	if DisplayServer.get_name() == "headless":
 		can_work = clean_held and tool != "" and aim_hit
 	if can_work:
@@ -335,6 +365,8 @@ func _process(delta: float) -> void:
 	_update_gate_labels()
 	_update_monsters(delta)
 	_update_boss(delta)
+	_update_lumina(delta)
+	_update_hero(delta)
 	_update_particles(delta)
 	_update_labels(delta)
 	_update_ui(delta)
@@ -371,14 +403,14 @@ func _update_room() -> void:
 		room["visited"] = true
 		_redraw_map()
 		if D.ROOM_LINES.has(r) and not intro_open:
-			_say(D.ROOM_LINES[r], 8.0)
+			_say(D.ROOM_LINES[r].replace("{held}", _hero_for_run(run)["name"]), 8.0)
 
 
 ## Hides dirt far away and switches off far torches (keeps the browser version smooth).
 func _cull() -> void:
 	var pp := player.position
 	for s in stains:
-		if not s["done"] and is_instance_valid(s["root"]):
+		if not s["done"] and not s.get("pending", false) and is_instance_valid(s["root"]):
 			s["root"].visible = pp.distance_to(s["center"]) < DRAW_DIST
 	for m in monsters:
 		m["node"].visible = pp.distance_to(m["node"].position) < DRAW_DIST
@@ -398,7 +430,7 @@ func _use_tool(at: Vector3, delta: float) -> void:
 	if tool == "spray" and rng.randf() < delta * 40.0:
 		_mist(at)
 	for s in stains.duplicate():
-		if s["done"]:
+		if s["done"] or s.get("pending", false):
 			continue
 		var touched: Array = []
 		for b in s["blobs"]:
@@ -580,6 +612,7 @@ func _check_room(letter: String, announce: bool) -> void:
 	if stains_left() == 0:
 		all_clean = true
 		mana += DUNGEON_BONUS
+		_lumina_visit_player()
 		_say(D.ALL_CLEAN + "\n(+%d Mana Dungeon-Bonus)" % DUNGEON_BONUS, 0.0)
 
 
@@ -590,6 +623,7 @@ func _check_gates(announce: bool) -> void:
 			continue
 		_open_gate(n, announce)
 		if announce:
+			_lumina_visit_gate(n)
 			mana += AREA_BONUS
 			_say(D.GATE_LINES[n] + "\n(+%d Mana Bereichs-Bonus)" % AREA_BONUS, 8.0)
 
@@ -599,6 +633,8 @@ func _check_gates(announce: bool) -> void:
 func _use(id: String) -> void:
 	if id == "shelf":
 		_open_shelf()
+	elif id == "lumina":
+		_open_talk()
 	elif DROPS.has(id):
 		_deliver(id)
 	elif id.begins_with("gate:"):
@@ -886,9 +922,13 @@ func _spawn_dirt() -> void:
 			s["root"].queue_free()
 	stains.clear()
 	gen.seed = dirt_seed
+	var h := _hero_for_run(run)
 	for letter in D.ROOM_ORDER:
 		var info: Dictionary = D.ROOMS[letter]
-		var dirt: Dictionary = info["dirt"]
+		var dirt: Dictionary = info["dirt"].duplicate()
+		dirt["dust"] = maxi(1, roundi(dirt.get("dust", 0) * float(h["dust"])))
+		dirt["slime"] = maxi(1, roundi(dirt.get("slime", 0) * float(h["slime"])))
+		dirt["wall"] = roundi(dirt.get("wall", 0) * float(h["slime"]))
 		var inner: Array = rooms[letter]["inner"]
 		var placed: Array = []
 		var kinds: Array = []
@@ -910,7 +950,7 @@ func _spawn_dirt() -> void:
 			if kind == "loot":
 				_add_loot(letter, p, Vector3.UP, D.LOOT[gen.randi() % D.LOOT.size()])
 			else:
-				var looks: Array = info["dust_look"]
+				var looks: Array = h["looks"] if not h["looks"].is_empty() else info["dust_look"]
 				_add_stain(kind, letter, p, Vector3.UP, looks[gen.randi() % looks.size()])
 		# Slime sticks to the walls (and Rüstella's swords stick in them), so Ysabael has to look up and around.
 		var faces: Array = _wall_faces(letter)
@@ -929,7 +969,10 @@ func _spawn_dirt() -> void:
 				_add_stain("slime", letter, p, normal, "")
 			else:
 				_add_loot(letter, p, normal, {"id": "schwert_wand", "name": "Schwert in der Wand"})
+	for letter in rooms:
+		rooms[letter]["total"] = 0
 	for s in stains:
+		rooms[s["room"]]["total"] += 1
 		if done_ids.has(s["id"]):
 			s["done"] = true
 			s["root"].queue_free()
@@ -1353,7 +1396,7 @@ func _update_gate_labels() -> void:
 
 func _update_ui(delta: float) -> void:
 	crosshair.visible = mouse_captured() or DisplayServer.get_name() == "headless"
-	free_hint.visible = not mouse_captured() and not shelf_panel.visible and not intro_open and not bigmap_open
+	free_hint.visible = not mouse_captured() and not _menu_open() and not intro_open and not bigmap_open
 	bubble.self_modulate.a = 0.0 if bigmap_open else 1.0
 	bubble_label.visible = not bigmap_open
 	mana_label.text = "%d Mana" % mana
@@ -1386,7 +1429,11 @@ func _update_ui(delta: float) -> void:
 		var sb: StyleBoxFlat = slot.get_theme_stylebox("panel")
 		sb.border_color = Color(1.0, 0.85, 0.4) if tool == id else Color(0, 0, 0, 0)
 	hands_label.visible = tools_owned.is_empty()
-	prompt_label.visible = aim_use != "" and not shelf_panel.visible
+	prompt_label.visible = aim_use != "" and not _menu_open()
+	hero_banner.visible = not hero.is_empty() and not bigmap_open
+	if hero_banner.visible:
+		var where: String = D.ROOMS[hero["room"]]["name"] if hero["room"] != "" else "Basislager"
+		hero_banner.text = "Held im Dungeon: %s, %s  ·  gerade: %s" % [hero["data"]["name"], hero["data"]["title"], where]
 	if prompt_label.visible:
 		prompt_label.text = _prompt_text(aim_use)
 	hint_time -= delta
@@ -1400,6 +1447,8 @@ func _update_ui(delta: float) -> void:
 func _prompt_text(id: String) -> String:
 	if id == "shelf":
 		return "E  ·  Putzregal öffnen"
+	if id == "lumina":
+		return "E  ·  Mit Göttin Lumina reden"
 	if DROPS.has(id):
 		var acc: Array = DROPS[id]["accepts"]
 		if acc.has(bag_kind):
@@ -1425,7 +1474,8 @@ func _hint(text: String) -> void:
 
 ## Lumina says something. duration 0 = stays until the next line.
 func _say(text: String, duration: float) -> void:
-	bubble_label.text = "Göttin Lumina:\n" + text
+	var near := lumina.visible and lumina.position.distance_to(player.position) < 11.0
+	bubble_label.text = ("Göttin Lumina:\n" if near else "Lumina (Gedankenstimme):\n") + text
 	bubble.modulate.a = 1.0
 	bubble.visible = true
 	bubble_time = duration if duration > 0.0 else 0.0
@@ -1435,6 +1485,9 @@ func _say(text: String, duration: float) -> void:
 func _close_intro() -> void:
 	intro_open = false
 	bubble.visible = false
+	if first_run_pending:
+		first_run_pending = false
+		get_tree().create_timer(1.0).timeout.connect(_start_hero_run)
 
 
 func _panel_style(color: Color, radius: int = 14) -> StyleBoxFlat:
@@ -1659,7 +1712,7 @@ func _draw_map() -> void:
 	var to_map := func(p: Vector3) -> Vector2: return origin + (Vector2(p.x, p.z) + D.ORIGIN) * sc
 	if upgrades["finder"]:
 		for s in stains:
-			if not s["done"] and rooms[s["room"]]["visited"]:
+			if not s["done"] and not s.get("pending", false) and rooms[s["room"]]["visited"]:
 				minimap.draw_circle(to_map.call(s["center"]), maxf(1.2, sc * 0.22), _stain_color(s).darkened(0.2))
 	if bigmap_open:
 		var font := ThemeDB.fallback_font
@@ -1669,6 +1722,18 @@ func _draw_map() -> void:
 				minimap.draw_string_outline(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, 5, Color(0.12, 0.08, 0.16))
 				minimap.draw_string(font, p + Vector2(-80, 5), D.ROOMS[r]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(1, 0.97, 1))
 		minimap.draw_string(font, origin + Vector2(0, size.y + 24), "Karte  ·  M oder Esc schließt sie", HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(0.85, 0.8, 0.95))
+	if lumina.visible:
+		var lp: Vector2 = to_map.call(lumina.position)
+		minimap.draw_circle(lp, maxf(2.5, sc * 0.45), Color(0.15, 0.1, 0.2))
+		minimap.draw_circle(lp, maxf(1.8, sc * 0.35), Color(1.0, 0.92, 0.55))
+	if not hero.is_empty():
+		var hp: Vector2 = to_map.call(hero["node"].position)
+		var pulse := 1.0 + 0.25 * sin(t * 8.0)
+		minimap.draw_circle(hp, maxf(3.0, sc * 0.55) * pulse, Color(0.15, 0.05, 0.08))
+		minimap.draw_circle(hp, maxf(2.2, sc * 0.42) * pulse, Color(1.0, 0.3, 0.3))
+		if bigmap_open:
+			minimap.draw_string_outline(ThemeDB.fallback_font, hp + Vector2(-80, -14), hero["data"]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, 5, Color(0.12, 0.08, 0.16))
+			minimap.draw_string(ThemeDB.fallback_font, hp + Vector2(-80, -14), hero["data"]["name"], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(1.0, 0.6, 0.6))
 	var pp: Vector2 = to_map.call(player.position)
 	var f := Vector2(-sin(yaw), -cos(yaw))
 	var sd := Vector2(-f.y, f.x)
@@ -1855,23 +1920,20 @@ func _apply_progress() -> void:
 	_loaded = {}
 
 
-## The next hero storms through: new dirt everywhere, the monsters are "defeated" again.
+## The next hero storms through: the dirt appears where they run, the monsters get "defeated" on the way.
 func _next_hero() -> void:
+	if not hero.is_empty():
+		return
 	run += 1
 	dirt_seed = rng.randi()
 	done_ids.clear()
-	for m in monsters:
-		_poof(m["node"].position + Vector3(0, 0.4, 0), Color(0.85, 0.7, 1.0), 8)
-		m["node"].queue_free()
-	monsters.clear()
 	for r in rooms:
 		rooms[r]["clean"] = false
-	_boss_knock_out()
 	_spawn_dirt()
 	all_clean = false
 	_redraw_map()
-	_say("Und schon ist der nächste Held durch... Es war wieder Rüstella. Sie hat sich verlaufen und ist einfach nochmal durchgerannt. Ran an den Dreck, Ysabael!", 7.0)
 	_save()
+	_start_hero_run()
 
 
 func _notification(what: int) -> void:
@@ -2802,3 +2864,701 @@ func _build_effects() -> void:
 		l.outline_render_priority = 1
 		add_child(l)
 		labels.append(l)
+
+
+# ---------------------------------------------------------------- Lumina in person
+
+func _menu_open() -> bool:
+	return shelf_panel.visible or talk_panel.visible
+
+
+## Goddess Lumina: floats next to her seal in the base camp. Walk up to her and press E to talk.
+func _build_lumina() -> void:
+	lumina = Node3D.new()
+	lumina.position = LUMINA_HOME
+	lumina.rotation.y = PI
+	add_child(lumina)
+	lumina_body = Node3D.new()
+	lumina.add_child(lumina_body)
+	var b := lumina_body
+	var dress := Color(0.98, 0.96, 0.9)
+	var gold := Color(1.0, 0.82, 0.38)
+	var hair := Color(0.9, 0.86, 1.0)
+	var skin := Color(1.0, 0.88, 0.8)
+	# long dress with a glowing golden hem
+	_part(b, m_cone, dress, Vector3(0, 0.72, 0), Vector3(0.95, 1.45, 0.85))
+	_part(b, m_torus, gold, Vector3(0, 0.08, 0), Vector3(0.46, 0.5, 0.42), Vector3.ZERO, "glow", false)
+	_part(b, m_cyl, dress, Vector3(0, 1.36, 0), Vector3(0.36, 0.42, 0.26))
+	_part(b, m_torus, gold, Vector3(0, 1.17, 0), Vector3(0.2, 0.4, 0.15), Vector3.ZERO, "metal")
+	_part(b, m_sphere, Color(0.75, 0.85, 1.0), Vector3(0, 1.45, 0.13), Vector3(0.08, 0.08, 0.05), Vector3.ZERO, "glow", false)
+	# wide sleeves, hands folded in front
+	for sx in [-1.0, 1.0]:
+		_part(b, m_cyl, dress, Vector3(sx * 0.2, 1.3, 0.1), Vector3(0.13, 0.42, 0.13), Vector3(-0.9, 0, sx * 0.35))
+		_part(b, m_cone, dress, Vector3(sx * 0.12, 1.14, 0.26), Vector3(0.2, 0.18, 0.2), Vector3(-1.2, 0, 0))
+	_part(b, m_sphere, skin, Vector3(0, 1.14, 0.32), Vector3(0.13, 0.09, 0.1))
+	# head, long silver-lilac hair, golden eyes, tiara
+	_part(b, m_cyl, skin, Vector3(0, 1.6, 0), Vector3(0.09, 0.1, 0.09))
+	_part(b, m_sphere, skin, Vector3(0, 1.76, 0.01), Vector3(0.3, 0.32, 0.29))
+	_part(b, m_sphere, hair, Vector3(0, 1.82, -0.03), Vector3(0.34, 0.32, 0.33))
+	_part(b, m_sphere, hair, Vector3(0, 1.42, -0.12), Vector3(0.42, 0.95, 0.2))
+	for sx in [-1.0, 1.0]:
+		_part(b, m_sphere, hair, Vector3(sx * 0.15, 1.58, 0.06), Vector3(0.09, 0.45, 0.09))
+		_part(b, m_sphere, Color(0.25, 0.18, 0.1), Vector3(sx * 0.065, 1.76, 0.14), Vector3(0.055, 0.07, 0.03), Vector3.ZERO, "", false)
+		_part(b, m_sphere, Color(1.0, 0.75, 0.3), Vector3(sx * 0.065, 1.755, 0.15), Vector3(0.035, 0.045, 0.02), Vector3.ZERO, "glow", false)
+		_part(b, m_sphere, Color(1.0, 0.6, 0.65, 0.6), Vector3(sx * 0.1, 1.71, 0.13), Vector3(0.05, 0.025, 0.02), Vector3.ZERO, "", false)
+	_part(b, m_box, Color(0.85, 0.4, 0.45), Vector3(0, 1.68, 0.145), Vector3(0.05, 0.012, 0.01), Vector3.ZERO, "", false)
+	_part(b, m_cyl, gold, Vector3(0, 1.93, 0.04), Vector3(0.3, 0.03, 0.28), Vector3(0.25, 0, 0), "metal")
+	_part(b, m_sphere, Color(0.75, 0.9, 1.0), Vector3(0, 1.95, 0.16), Vector3(0.05, 0.07, 0.03), Vector3.ZERO, "glow", false)
+	# halo behind her head
+	var halo := _part(b, m_torus, Color(1.0, 0.9, 0.55), Vector3(0, 1.82, -0.24), Vector3(0.42, 0.42, 0.42), Vector3(PI / 2, 0, 0), "glow", false)
+	halo.name = "Halo"
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.92, 0.75)
+	light.light_energy = 0.9
+	light.omni_range = 3.5
+	light.position = Vector3(0, 1.8, 0.6)
+	lumina.add_child(light)
+	lumina_name = Label3D.new()
+	lumina_name.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lumina_name.position = Vector3(0, 2.45, 0)
+	lumina_name.font_size = 36
+	lumina_name.outline_size = 10
+	lumina_name.pixel_size = 0.004
+	lumina_name.modulate = Color(1.0, 0.92, 0.6)
+	lumina_name.outline_modulate = Color(0.15, 0.08, 0.2)
+	lumina_name.text = "Göttin Lumina"
+	lumina.add_child(lumina_name)
+	# Layer 2: the crosshair finds her, but Ysabael can't get stuck on her.
+	_collider(Vector3(0, 1.1, 0), Vector3(0.9, 2.2, 0.9), "lumina", 2, lumina)
+	blocked.append(Vector3(LUMINA_HOME.x, LUMINA_HOME.z, 1.0))
+
+
+func _update_lumina(delta: float) -> void:
+	lumina_body.position.y = 0.12 + sin(t * 1.7) * 0.06
+	var halo: Node3D = lumina_body.get_node("Halo")
+	halo.rotation.z += delta * 0.6
+	var to := player.position - lumina.position
+	to.y = 0
+	if to.length() < 9.0:
+		lumina.rotation.y = lerp_angle(lumina.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 3.0))
+	lumina_name.visible = to.length() < 9.0
+	if rng.randf() < delta * 3.0:
+		_spark(lumina.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.9, 0.6))
+	if lumina_away > 0.0 and not talk_panel.visible:
+		lumina_away -= delta
+		if lumina_away <= 0.0:
+			_lumina_teleport(LUMINA_HOME, 0.0)
+
+
+## Lumina vanishes in sparkles and appears somewhere else. stay > 0: she goes home after that many seconds.
+func _lumina_teleport(to: Vector3, stay: float) -> void:
+	for i in 24:
+		_spark(lumina.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.1, 2.2), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.9, 0.6))
+	lumina.position = to
+	lumina_away = stay
+	lumina.scale = Vector3(0.05, 0.05, 0.05)
+	create_tween().tween_property(lumina, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_poof(to + Vector3(0, 1.0, 0), Color(1.0, 0.92, 0.65), 20)
+
+
+## She comes to the sealed door herself and opens it.
+func _lumina_visit_gate(n: int) -> void:
+	var cells: Array = gate_cells[n]
+	var center := Vector3.ZERO
+	var xs := {}
+	for c: Vector2i in cells:
+		center += _cell_center(c)
+		xs[c.x] = true
+	center /= cells.size()
+	var normal := Vector3(0, 0, 1) if xs.size() > 1 else Vector3(1, 0, 0)
+	if (player.position - center).dot(normal) < 0:
+		normal = -normal
+	var side := Vector3(normal.z, 0, -normal.x)
+	var spot := center + normal * 1.4 + side * 0.9
+	if not cell_room.has(_to_cell(spot)):
+		spot = center + normal * 1.4
+	_lumina_teleport(spot, 9.0)
+
+
+## She pops up next to Ysabael to celebrate.
+func _lumina_visit_player() -> void:
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	for d in [Vector3(fwd.z, 0, -fwd.x), Vector3(-fwd.z, 0, fwd.x), fwd]:
+		var spot: Vector3 = player.position + fwd * 1.8 + d * 0.6
+		if cell_room.has(_to_cell(spot)) and _ch(_to_cell(spot)) != "o":
+			_lumina_teleport(spot, 12.0)
+			return
+
+
+func _build_talk_ui() -> void:
+	talk_panel = PanelContainer.new()
+	var sb := _panel_style(Color(1, 0.98, 1, 0.96), 18)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 16
+	sb.border_color = Color(1.0, 0.82, 0.4)
+	sb.set_border_width_all(3)
+	talk_panel.add_theme_stylebox_override("panel", sb)
+	talk_panel.position = Vector2(330, 150)
+	talk_panel.custom_minimum_size = Vector2(620, 0)
+	talk_panel.visible = false
+	ui.add_child(talk_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	talk_panel.add_child(v)
+	talk_title = Label.new()
+	talk_title.text = "Göttin Lumina"
+	talk_title.add_theme_font_size_override("font_size", 22)
+	talk_title.add_theme_color_override("font_color", Color(0.7, 0.5, 0.1))
+	v.add_child(talk_title)
+	talk_text = Label.new()
+	talk_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	talk_text.custom_minimum_size = Vector2(576, 0)
+	talk_text.add_theme_color_override("font_color", Color(0.25, 0.18, 0.32))
+	talk_text.add_theme_font_size_override("font_size", 17)
+	v.add_child(talk_text)
+	talk_box = VBoxContainer.new()
+	talk_box.add_theme_constant_override("separation", 6)
+	v.add_child(talk_box)
+
+	hero_banner = Label.new()
+	_outlined(hero_banner, 18, Color(1.0, 0.62, 0.55))
+	hero_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hero_banner.position = Vector2(240, 590)
+	hero_banner.size = Vector2(800, 26)
+	hero_banner.visible = false
+	ui.add_child(hero_banner)
+
+
+func _open_talk() -> void:
+	bubble.visible = false
+	set_mouse_look(false)
+	talk_panel.visible = true
+	var hello := [
+		"Ysabael! Schön, dass du vorbeischaust. Was gibt's?",
+		"Na, meine Lieblingshexe? Brauchst du was?",
+		"Oh, Besuch! Ich hab gerade mein Siegel poliert. Was kann ich für dich tun?",
+	]
+	if not hero.is_empty():
+		_talk(hero["data"]["name"] + " ist gerade im Dungeon! Keine Sorge, uns sieht er nicht. Ein Held sieht nur Monster, Schätze und sich selbst.".replace("er nicht", "sie nicht" if hero["data"]["id"] == "ruestella" else "er nicht"))
+	elif all_clean:
+		_talk("Alles glänzt, Ysabael! Die Monster sind zurück und König Wabbel macht Liegestütze. Soll ich den nächsten Helden reinlassen?")
+	else:
+		_talk(hello[rng.randi() % hello.size()])
+
+
+func _close_talk() -> void:
+	talk_panel.visible = false
+	set_mouse_look(true)
+
+
+## Shows Lumina's answer and the things Ysabael can ask next.
+func _talk(text: String) -> void:
+	talk_text.text = text
+	for c in talk_box.get_children():
+		talk_box.remove_child(c)
+		c.queue_free()
+	var add := func(label: String, cb: Callable, enabled: bool) -> void:
+		var btn := Button.new()
+		btn.text = "  " + label
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(576, 36)
+		btn.add_theme_font_size_override("font_size", 16)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.disabled = not enabled
+		btn.pressed.connect(cb)
+		talk_box.add_child(btn)
+	add.call("Wie sauber ist der Dungeon?", func(): _talk(_talk_status()), true)
+	add.call("Wer ist da gerade durchgerannt?" if hero.is_empty() else "Wer ist das da im Dungeon?", func(): _talk(_talk_heroes()), true)
+	add.call("Erzähl mal was!", func():
+		_talk(D.GOSSIP[gossip_next % D.GOSSIP.size()])
+		gossip_next += 1, true)
+	if not hero.is_empty():
+		add.call("Nächsten Helden reinlassen  (erst wenn %s durch ist)" % hero["data"]["name"], func(): pass, false)
+	elif all_clean:
+		add.call("Lass den nächsten Helden rein!", func():
+			_close_talk()
+			_next_hero(), true)
+	else:
+		add.call("Nächsten Helden reinlassen  (erst wenn alles glänzt)", func(): pass, false)
+	add.call("Bis später!", _close_talk, true)
+	talk_panel.size = Vector2.ZERO
+	talk_panel.reset_size()
+
+
+func _talk_status() -> String:
+	var lines: Array = []
+	for area in [1, 2, 3]:
+		if area == 1 or gates[area - 1]["open"]:
+			lines.append("%s: %d %% sauber" % [D.AREA_NAMES[area], int(area_ratio(area) * 100)])
+		else:
+			lines.append("%s: noch versiegelt" % D.AREA_NAMES[area])
+	var dirty: Array = []
+	for letter in D.ROOM_ORDER:
+		if rooms[letter]["visited"] and room_left(letter) > 0:
+			dirty.append("%s (%d)" % [D.ROOMS[letter]["name"], room_left(letter)])
+	var text := "\n".join(lines)
+	if all_clean:
+		text += "\n\nAlles blitzblank! Mein Siegel strahlt wie neu."
+	elif not dirty.is_empty():
+		text += "\n\nNoch Flecken in: " + ", ".join(dirty) + "."
+	if not hero.is_empty():
+		text += "\n\nUnd gerade macht %s alles wieder dreckig..." % hero["data"]["name"]
+	return text
+
+
+func _talk_heroes() -> String:
+	var h := _hero_for_run(run)
+	var text: String = ("Gerade drin: " if not hero.is_empty() else "Zuletzt hier: ") + h["bio"]
+	var counts := {}
+	for r in range(1, run + 1):
+		var id: String = _hero_for_run(r)["name"]
+		counts[id] = counts.get(id, 0) + 1
+	var book: Array = []
+	for id in counts:
+		book.append("%s: %d×" % [id, counts[id]])
+	text += "\n\nHeldenbuch (so oft schon durchgerannt): " + ", ".join(book)
+	var nxt := _hero_for_run(run + 1)
+	text += "\nAls Nächstes auf der Liste: %s, %s." % [nxt["name"], nxt["title"]]
+	return text
+
+
+# ---------------------------------------------------------------- heroes storming through
+
+func _hero_for_run(r: int) -> Dictionary:
+	return D.HEROES[(maxi(1, r) - 1) % D.HEROES.size()]
+
+
+## The circle in the base camp where the heroes get summoned (Truck-kun sends them, Lumina just catches them).
+func _build_summon_circle() -> void:
+	summon_ring = Node3D.new()
+	summon_ring.position = SUMMON_POS + Vector3(0, 0.02, 0)
+	add_child(summon_ring)
+	_part(summon_ring, m_torus, Color(0.75, 0.55, 1.0, 0.85), Vector3.ZERO, Vector3(1.2, 0.05, 1.2), Vector3.ZERO, "glow", false)
+	_part(summon_ring, m_torus, Color(0.75, 0.55, 1.0, 0.7), Vector3.ZERO, Vector3(0.85, 0.05, 0.85), Vector3.ZERO, "glow", false)
+	for i in 3:
+		_part(summon_ring, m_box, Color(0.75, 0.55, 1.0, 0.7), Vector3.ZERO, Vector3(1.9, 0.01, 0.04), Vector3(0, i * PI / 3.0, 0), "glow", false)
+	summon_light = OmniLight3D.new()
+	summon_light.light_color = Color(0.75, 0.55, 1.0)
+	summon_light.light_energy = 0.0
+	summon_light.omni_range = 6.0
+	summon_light.position = SUMMON_POS + Vector3(0, 1.5, 0)
+	add_child(summon_light)
+	_sign(SUMMON_POS + Vector3(0, 0.05, 1.45), "Helden-Ankunft", Vector3(-PI / 2, 0, 0), Color(0.85, 0.7, 1.0))
+	blocked.append(Vector3(SUMMON_POS.x, SUMMON_POS.z, 1.3))
+
+
+func _hero_walkable(c: Vector2i) -> bool:
+	if not cell_room.has(c):
+		return false
+	var ch := _ch(c)
+	return ch != "o" and ch != "S" and not D.ROOMS[cell_room[c]].get("secret", false)
+
+
+## Shortest way over the map cells (8 directions, no cutting corners at walls).
+func _hero_bfs(from: Vector2i, to: Vector2i) -> Array:
+	var prev := {from: from}
+	var queue: Array = [from]
+	var head := 0
+	while head < queue.size():
+		var c: Vector2i = queue[head]
+		head += 1
+		if c == to:
+			break
+		for d: Vector2i in DIRS8:
+			var n := c + d
+			if prev.has(n) or not _hero_walkable(n):
+				continue
+			if d.x != 0 and d.y != 0 and not (_hero_walkable(c + Vector2i(d.x, 0)) and _hero_walkable(c + Vector2i(0, d.y))):
+				continue
+			prev[n] = c
+			queue.append(n)
+	if not prev.has(to):
+		return []
+	var path: Array = [to]
+	while path[0] != from:
+		path.push_front(prev[path[0]])
+	return path
+
+
+func _nearest_walkable(p: Vector3) -> Vector2i:
+	var c := _to_cell(p)
+	for r in 6:
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if _hero_walkable(c + Vector2i(dx, dz)):
+					return c + Vector2i(dx, dz)
+	return c
+
+
+func _hero_route() -> Array:
+	var points: Array = []
+	var at := _nearest_walkable(SUMMON_POS)
+	var goals: Array = []
+	for letter in HERO_ROUTE:
+		goals.append(_nearest_walkable(boss.position + Vector3(-2.6, 0, 0)) if letter == "X" else _nearest_walkable(_room_center(letter)))
+	for g: Vector2i in goals:
+		var cells := _hero_bfs(at, g)
+		for i in range(1, cells.size()):
+			points.append(_cell_center(cells[i]) + Vector3(rng.randf_range(-0.15, 0.15), 0, rng.randf_range(-0.15, 0.15)))
+		at = g
+	return points
+
+
+## A hero, built from simple shapes like everything else. Faces +z.
+func _build_hero_model(id: String) -> Dictionary:
+	var node := Node3D.new()
+	add_child(node)
+	var body := Node3D.new()
+	node.add_child(body)
+	var m := {"node": node, "body": body, "legs": [], "arms": [], "armor": [], "extra": null, "slime": false}
+	var skin := Color(1.0, 0.86, 0.75)
+	if id == "schlabbert":
+		m["slime"] = true
+		_part(body, m_sphere, Color(0.35, 0.6, 1.0, 0.88), Vector3(0, 0.38, 0), Vector3(0.85, 0.72, 0.85), Vector3.ZERO, "slime", false)
+		_part(body, m_sphere, Color(0.9, 0.95, 1.0, 0.7), Vector3(-0.18, 0.6, 0.18), Vector3(0.18, 0.1, 0.12), Vector3.ZERO, "glow", false)
+		for sx in [-0.14, 0.14]:
+			_part(body, m_sphere, Color(0.08, 0.06, 0.12), Vector3(sx, 0.48, 0.36), Vector3(0.1, 0.14, 0.06), Vector3.ZERO, "", false)
+			_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.02, 0.52, 0.39), Vector3(0.04, 0.04, 0.02), Vector3.ZERO, "glow", false)
+		_part(body, m_box, Color(0.9, 0.35, 0.45), Vector3(0, 0.36, 0.41), Vector3(0.12, 0.03, 0.02))
+		# tiny hero headband and a tiny sword
+		_part(body, m_torus, Color(0.95, 0.3, 0.3), Vector3(0, 0.62, 0), Vector3(0.33, 0.25, 0.33))
+		_part(body, m_box, Color(0.85, 0.85, 0.9), Vector3(0.45, 0.45, 0.1), Vector3(0.04, 0.4, 0.07), Vector3(0, 0, -0.5), "metal")
+		_part(body, m_box, Color(0.85, 0.65, 0.3), Vector3(0.38, 0.3, 0.1), Vector3(0.16, 0.04, 0.06), Vector3(0, 0, -0.5))
+		return m
+	var hair := Color(0.85, 0.15, 0.12)
+	var top := Color(0.8, 0.8, 0.86)
+	var bottom := Color(0.2, 0.28, 0.65)
+	var blade := Color(0.85, 0.87, 0.92)
+	var blade_flag := "metal"
+	if id == "haruto":
+		hair = Color(0.08, 0.07, 0.1)
+		top = Color(0.12, 0.11, 0.15)
+		bottom = Color(0.18, 0.17, 0.22)
+		blade = Color(0.45, 0.85, 1.0)
+		blade_flag = "glow"
+	# legs (pivot at the hip)
+	for sx in [-0.11, 0.11]:
+		var leg := Node3D.new()
+		leg.position = Vector3(sx, 0.85, 0)
+		body.add_child(leg)
+		var lp := _part(leg, m_box, top if id == "ruestella" else bottom, Vector3(0, -0.42, 0), Vector3(0.15, 0.84, 0.17), Vector3.ZERO, "metal" if id == "ruestella" else "")
+		if id == "ruestella":
+			m["armor"].append(lp)
+		_part(leg, m_box, Color(0.25, 0.17, 0.12), Vector3(0, -0.8, 0.04), Vector3(0.16, 0.1, 0.24))
+		m["legs"].append(leg)
+	# torso
+	if id == "ruestella":
+		_part(body, m_cyl, bottom, Vector3(0, 0.88, 0), Vector3(0.5, 0.26, 0.4))
+		m["armor"].append(_part(body, m_box, top, Vector3(0, 1.17, 0), Vector3(0.42, 0.5, 0.28), Vector3.ZERO, "metal"))
+		for sx in [-0.26, 0.26]:
+			m["armor"].append(_part(body, m_sphere, top, Vector3(sx, 1.38, 0), Vector3(0.22, 0.16, 0.24), Vector3.ZERO, "metal"))
+	else:
+		_part(body, m_box, top, Vector3(0, 1.15, 0), Vector3(0.42, 0.56, 0.26))
+		_part(body, m_box, top, Vector3(0, 0.78, -0.08), Vector3(0.44, 0.5, 0.08), Vector3(0.12, 0, 0))  # coat tail
+		_part(body, m_box, Color(0.7, 0.7, 0.75), Vector3(0, 1.3, 0.135), Vector3(0.12, 0.2, 0.01))
+	# arms (pivot at the shoulder); the right one holds the sword
+	for sx in [-0.28, 0.28]:
+		var arm_n := Node3D.new()
+		arm_n.position = Vector3(sx, 1.36, 0)
+		body.add_child(arm_n)
+		var ap := _part(arm_n, m_box, top, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.14), Vector3.ZERO, "metal" if id == "ruestella" else "")
+		if id == "ruestella":
+			m["armor"].append(ap)
+		_part(arm_n, m_sphere, skin, Vector3(0, -0.6, 0), Vector3(0.1, 0.1, 0.1))
+		if sx > 0:
+			_part(arm_n, m_box, Color(0.5, 0.35, 0.2), Vector3(0, -0.62, 0.08), Vector3(0.05, 0.05, 0.2))
+			_part(arm_n, m_box, Color(0.95, 0.8, 0.35), Vector3(0, -0.62, 0.17), Vector3(0.2, 0.04, 0.04), Vector3.ZERO, "metal")
+			_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.62), Vector3(0.025, 0.07, 0.85), Vector3.ZERO, blade_flag)
+		m["arms"].append(arm_n)
+	# head and hair
+	_part(body, m_sphere, skin, Vector3(0, 1.66, 0.01), Vector3(0.28, 0.3, 0.27))
+	for sx in [-0.06, 0.06]:
+		_part(body, m_sphere, Color(0.12, 0.08, 0.1), Vector3(sx, 1.67, 0.13), Vector3(0.04, 0.055, 0.02), Vector3.ZERO, "", false)
+	if id == "ruestella":
+		_part(body, m_sphere, hair, Vector3(0, 1.74, -0.05), Vector3(0.31, 0.27, 0.3))
+		_part(body, m_box, hair, Vector3(0, 1.79, 0.09), Vector3(0.24, 0.07, 0.1), Vector3(0.3, 0, 0))
+		_part(body, m_sphere, hair, Vector3(0, 1.3, -0.13), Vector3(0.34, 0.85, 0.14))
+		for sx in [-0.13, 0.13]:
+			_part(body, m_sphere, hair, Vector3(sx, 1.58, 0.07), Vector3(0.08, 0.3, 0.08))
+	else:
+		_part(body, m_sphere, hair, Vector3(0, 1.74, -0.02), Vector3(0.31, 0.24, 0.31))
+		for i in 6:
+			var a := i * TAU / 6.0
+			_part(body, m_cone, hair, Vector3(cos(a) * 0.1, 1.82, sin(a) * 0.1 - 0.02), Vector3(0.1, 0.2, 0.1), Vector3(sin(a) * 0.8, 0, -cos(a) * 0.8))
+		# Haruto's status window: pops up when he shouts "Status!"
+		var win := Node3D.new()
+		win.position = Vector3(0.75, 1.75, 0.2)
+		win.visible = false
+		node.add_child(win)
+		_part(win, m_box, Color(0.3, 0.6, 1.0, 0.55), Vector3.ZERO, Vector3(0.9, 0.6, 0.02), Vector3.ZERO, "glow", false)
+		var wl := Label3D.new()
+		wl.text = "STATUS\nLevel: 999\nHP: ∞   MP: ∞\nSkill: Übertreiben"
+		wl.font_size = 32
+		wl.pixel_size = 0.0035
+		wl.position = Vector3(0, 0, 0.02)
+		wl.modulate = Color(0.9, 0.97, 1.0)
+		win.add_child(wl)
+		m["extra"] = win
+	return m
+
+
+func _start_hero_run() -> void:
+	if not hero.is_empty():
+		return
+	var h := _hero_for_run(run)
+	var m := _build_hero_model(h["id"])
+	var node: Node3D = m["node"]
+	node.position = SUMMON_POS
+	node.rotation.y = PI
+	var say := Label3D.new()
+	say.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	say.position = Vector3(0, 2.25 if not m["slime"] else 1.2, 0)
+	say.font_size = 40
+	say.outline_size = 12
+	say.pixel_size = 0.0045
+	say.modulate = Color(1.0, 0.75, 0.7)
+	say.outline_modulate = Color(0.15, 0.05, 0.08)
+	say.width = 520
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	node.add_child(say)
+	hero = m
+	hero["data"] = h
+	hero["path"] = _hero_route()
+	hero["i"] = 0
+	hero["room"] = "B"
+	hero["state"] = "arrive"
+	hero["wait"] = 1.4
+	hero["say"] = say
+	hero["say_time"] = 0.0
+	hero["quip_cd"] = 5.0
+	hero["notice_cd"] = 0.0
+	hero["phase"] = 0.0
+	hero["fight"] = []
+	hero["armor_set"] = 0
+	hero["flashed"] = {}
+	# Every stain that is still there now appears only when the hero runs past it.
+	for s in stains:
+		if not s["done"]:
+			s["pending"] = true
+			s["root"].visible = false
+	_redraw_map()
+	# Summoning: light, sparkles, the hero drops in.
+	summon_light.light_energy = 3.0
+	create_tween().tween_property(summon_light, "light_energy", 0.0, 2.5)
+	for i in 40:
+		_spark(SUMMON_POS + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(0, 2.5), rng.randf_range(-1.0, 1.0)), Color(0.8, 0.6, 1.0))
+	m["body"].position.y = 2.5
+	create_tween().tween_property(m["body"], "position:y", 0.0, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	_float_text(SUMMON_POS + Vector3(0, 2.6, 0), "Ein Held erscheint!", Color(0.85, 0.7, 1.0), 1.5)
+	_say(h["enter"] + " Keine Angst, uns Dungeon-Personal sehen Helden nicht. Lauf ruhig hinterher und schau zu (roter Punkt auf der Karte).", 9.0)
+
+
+func _hero_say(text: String, duration := 2.8) -> void:
+	hero["say"].text = text
+	hero["say_time"] = duration
+
+
+func _reveal(s: Dictionary) -> void:
+	s["pending"] = false
+	s["root"].visible = player.position.distance_to(s["center"]) < DRAW_DIST
+	for b in s["blobs"]:
+		b["grow"] = 0.0
+	if s["kind"] != "loot":
+		_poof(s["center"] + Vector3(0, 0.1, 0), _stain_color(s), 4)
+
+
+func _reveal_room(letter: String) -> void:
+	for s in stains:
+		if s.get("pending", false) and (letter == "" or s["room"] == letter):
+			_reveal(s)
+
+
+func _update_hero(delta: float) -> void:
+	if hero.is_empty():
+		return
+	var node: Node3D = hero["node"]
+	var body: Node3D = hero["body"]
+	var h: Dictionary = hero["data"]
+	var moving := false
+	hero["say_time"] -= delta
+	hero["say"].visible = hero["say_time"] > 0.0
+	hero["quip_cd"] -= delta
+	hero["notice_cd"] -= delta
+	match hero["state"]:
+		"arrive", "pause":
+			hero["wait"] -= delta
+			if hero["wait"] <= 0.0:
+				hero["state"] = "run"
+				if hero["i"] == 0:
+					_hero_say(h["quips"][0])
+					_hero_quip_effect(h["quips"][0])
+		"run":
+			var path: Array = hero["path"]
+			if hero["i"] >= path.size():
+				hero["state"] = "boss"
+				hero["wait"] = 1.2
+			else:
+				var target: Vector3 = path[hero["i"]]
+				var to := target - node.position
+				to.y = 0
+				var step: float = h["speed"] * delta
+				if to.length() <= step + 0.05:
+					node.position = target
+					hero["i"] += 1
+				else:
+					node.position += to.normalized() * step
+				if to.length() > 0.01:
+					node.rotation.y = lerp_angle(node.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 10.0))
+				moving = true
+		"fight":
+			hero["wait"] -= delta
+			if hero["wait"] <= 0.0:
+				var list: Array = hero["fight"]
+				if list.is_empty():
+					hero["state"] = "run"
+				else:
+					_hero_strike(list.pop_front())
+					hero["wait"] = 0.55
+		"boss":
+			hero["wait"] -= delta
+			var to_boss := boss.position - node.position
+			node.rotation.y = lerp_angle(node.rotation.y, atan2(to_boss.x, to_boss.z), minf(1.0, delta * 8.0))
+			if hero["wait"] <= 0.0:
+				_hero_swing()
+				if boss_up:
+					_boss_knock_out()
+					var tw := create_tween()
+					tw.tween_property(boss_body, "scale", Vector3(1.3, 0.2, 1.3), 0.12)
+					tw.tween_property(boss_body, "scale", Vector3(1.15, 0.38, 1.15), 0.3)
+				_poof(boss.position + Vector3(0, 1.2, 0), Color(0.6, 1.0, 0.6), 30)
+				_float_text(boss.position + Vector3(0, 3.0, 0), "EIN SCHLAG!", Color(1.0, 0.5, 0.4), 2.0)
+				_hero_say(h["boss"], 3.5)
+				_reveal_room("X")
+				hero["state"] = "leave"
+				hero["wait"] = 3.6
+		"leave":
+			hero["wait"] -= delta
+			if hero["wait"] <= 0.0:
+				_end_hero_run()
+				return
+	# running animation
+	hero["phase"] += delta * (h["speed"] * 2.6 if moving else 2.0)
+	var ph: float = hero["phase"]
+	if hero["slime"]:
+		var hop := absf(sin(ph * 0.7))
+		body.position.y = hop * (0.35 if moving else 0.04)
+		body.scale = Vector3(1.0 + (1.0 - hop) * 0.15, 1.0 - (1.0 - hop) * 0.15, 1.0 + (1.0 - hop) * 0.15)
+	else:
+		var swing := sin(ph) * (0.7 if moving else 0.0)
+		for i in hero["legs"].size():
+			hero["legs"][i].rotation.x = swing * (1.0 if i == 0 else -1.0)
+		if hero["arms"].size() == 2:
+			hero["arms"][0].rotation.x = -swing * 0.8
+			if not hero.has("swinging"):
+				hero["arms"][1].rotation.x = lerpf(hero["arms"][1].rotation.x, -0.5 if moving else -0.2, minf(1.0, delta * 8.0))
+		if moving and body.position.y < 0.3:
+			body.position.y = absf(sin(ph)) * 0.06
+	# where is the hero? new room: reveal the dirt of the old one, fight the monsters of the new one
+	var c := _to_cell(node.position)
+	var r: String = cell_room.get(c, hero["room"])
+	if r != hero["room"]:
+		_reveal_room(hero["room"])
+		hero["room"] = r
+		_hero_enter_room(r)
+	for n in gates:
+		if not gates[n]["open"] and not hero["flashed"].has(n) and gate_cells[n].has(c):
+			hero["flashed"][n] = true
+			var p: Vector3 = gates[n]["mesh"].global_position
+			for i in 30:
+				_spark(p + Vector3(rng.randf_range(-1.4, 1.4), rng.randf_range(-1.2, 1.2), rng.randf_range(-0.3, 0.3)), Color(0.85, 0.6, 1.0))
+	for s in stains:
+		if s.get("pending", false) and Vector2(s["center"].x - node.position.x, s["center"].z - node.position.z).length() < HERO_REVEAL:
+			_reveal(s)
+	# quips, and noticing (not) Ysabael
+	var d := Vector2(player.position.x - node.position.x, player.position.z - node.position.z).length()
+	if d < 2.4 and hero["notice_cd"] <= 0.0 and hero["state"] == "run":
+		hero["notice_cd"] = 12.0
+		hero["quip_cd"] = maxf(hero["quip_cd"], 4.0)
+		_hero_say(h["notice"][rng.randi() % h["notice"].size()], 3.2)
+		_float_text(node.position + Vector3(0, 2.6 if not hero["slime"] else 1.6, 0), "?", Color(1.0, 0.9, 0.4), 2.0)
+	elif hero["quip_cd"] <= 0.0 and hero["state"] == "run":
+		hero["quip_cd"] = rng.randf_range(6.0, 10.0)
+		var q: String = h["quips"][rng.randi() % h["quips"].size()]
+		_hero_say(q)
+		_hero_quip_effect(q)
+	if hero["extra"] != null and hero["say_time"] <= 0.0:
+		hero["extra"].visible = false
+
+
+func _hero_quip_effect(q: String) -> void:
+	var node: Node3D = hero["node"]
+	if q.begins_with("Rüstungswechsel") or q.begins_with("Noch ein Rüstungswechsel"):
+		var sets := [Color(0.8, 0.8, 0.86), Color(1.0, 0.8, 0.35), Color(0.22, 0.2, 0.25), Color(0.95, 0.55, 0.75)]
+		hero["armor_set"] = (hero["armor_set"] + 1) % sets.size()
+		for p: MeshInstance3D in hero["armor"]:
+			p.material_override = _mat(sets[hero["armor_set"]], "metal")
+		for i in 30:
+			_spark(node.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.7, 0.9) if i % 2 == 0 else Color(1.0, 0.9, 0.5))
+	elif q.begins_with("Status") and hero["extra"] != null:
+		hero["extra"].visible = true
+
+
+func _hero_enter_room(r: String) -> void:
+	for m in monsters:
+		if m["room"] == r and not hero["fight"].has(m):
+			hero["fight"].append(m)
+	if not hero["fight"].is_empty() and hero["state"] == "run":
+		hero["state"] = "fight"
+		hero["wait"] = 0.25
+		_hero_say(hero["data"]["fight"][rng.randi() % hero["data"]["fight"].size()], 2.2)
+
+
+func _hero_swing() -> void:
+	if hero["arms"].size() < 2:
+		var tw := create_tween()
+		tw.tween_property(hero["body"], "scale", Vector3(1.3, 0.7, 1.3), 0.1)
+		tw.tween_property(hero["body"], "scale", Vector3.ONE, 0.2)
+		return
+	var arm_n: Node3D = hero["arms"][1]
+	hero["swinging"] = true
+	var tw := create_tween()
+	tw.tween_property(arm_n, "rotation:x", -2.4, 0.1)
+	tw.tween_property(arm_n, "rotation:x", 0.6, 0.12)
+	tw.tween_property(arm_n, "rotation:x", -0.4, 0.2)
+	tw.tween_callback(func(): hero.erase("swinging"))
+
+
+## The hero "defeats" a monster: it poofs away and moves back in once Ysabael cleans the room again.
+func _hero_strike(m: Dictionary) -> void:
+	if not monsters.has(m):
+		return
+	var node: Node3D = hero["node"]
+	var to: Vector3 = m["node"].position - node.position
+	node.rotation.y = atan2(to.x, to.z)
+	_hero_swing()
+	var p: Vector3 = m["node"].position + Vector3(0, 0.5 if m["kind"] != "bat" else 2.0, 0)
+	_poof(p, Color(0.85, 0.7, 1.0), 16)
+	for i in 10:
+		_spark(p + Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.2, 0.4), rng.randf_range(-0.4, 0.4)), Color(1.0, 1.0, 0.8))
+	_float_text(p + Vector3(0, 0.5, 0), "besiegt!", Color(1.0, 0.6, 0.5), 1.1)
+	m["node"].queue_free()
+	monsters.erase(m)
+
+
+func _end_hero_run() -> void:
+	var node: Node3D = hero["node"]
+	var h: Dictionary = hero["data"]
+	# Quest done: a beam of light takes the hero back to the guild.
+	for i in 40:
+		_spark(node.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, 3.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.95, 0.7))
+	_float_text(node.position + Vector3(0, 2.6, 0), "Quest abgeschlossen!", Color(1.0, 0.9, 0.5), 1.6)
+	var tw := create_tween()
+	tw.tween_property(node, "scale", Vector3(0.2, 3.0, 0.2), 0.35)
+	tw.tween_callback(node.queue_free)
+	hero = {}
+	_reveal_room("")
+	_redraw_map()
+	_say(h["done"] + "\n\nJetzt bist du dran, Ysabael. Ran an den Dreck!", 9.0)
+	_save()

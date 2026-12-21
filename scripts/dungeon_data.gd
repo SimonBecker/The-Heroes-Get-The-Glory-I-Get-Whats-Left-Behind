@@ -98,7 +98,47 @@ const DUST_LOOKS := {
 	"staub": {"a": Color(0.42, 0.36, 0.28), "b": Color(0.56, 0.48, 0.36), "rock": true},
 	"glitzer": {"a": Color(0.95, 0.55, 0.85), "b": Color(1.0, 0.85, 0.45), "rock": false},  # Rüstella's armor-change glitter
 	"kuchen": {"a": Color(0.98, 0.9, 0.75), "b": Color(0.9, 0.3, 0.38), "rock": false},  # strawberry cake crumbs
+	"asche": {"a": Color(0.2, 0.19, 0.21), "b": Color(0.45, 0.4, 0.4), "rock": true},  # Haruto's "just a normal fireball"
 }
+
+## The heroes who storm through the dungeon, one per run, in this order (then it starts again).
+## Ysabael sees them, they never see her. Their run leaves the dirt behind.
+## looks: replaces the dust looks of every room (empty = keep the room's own), dust / slime: more or less dirt.
+const HEROES := [
+	{
+		"id": "ruestella", "name": "Rüstella", "title": "die Scharlach-Ritterin", "speed": 4.6,
+		"looks": [], "dust": 1.0, "slime": 1.0,
+		"bio": "Rüstella, die Scharlach-Ritterin. Wechselt ihre Rüstung öfter als andere Leute ihre Socken, und jedes Mal regnet es Glitzer. Liebt Erdbeerkuchen mehr als Gerechtigkeit. Knapp.",
+		"enter": "Achtung, Ysabael! Rüstella, die Scharlach-Ritterin, betritt den Dungeon!",
+		"quips": ["Rüstungswechsel!", "Für die Gerechtigkeit!", "Riecht es hier nach Erdbeerkuchen?", "Status Open! ...STATUS OPEN!", "Noch ein Rüstungswechsel!"],
+		"fight": ["Scharlach-Schwertwirbel!", "Weg da, ich hab's eilig!", "Hyaaa!"],
+		"notice": ["Hm? War da wer? ...Ach, nur ein Hintergrund-NPC.", "Hat da gerade jemand gefegt? Nee, Einbildung."],
+		"boss": "Ein Schlag! Und jetzt: Erdbeerkuchen!",
+		"done": "Rüstella ist durch. Sie hat unterwegs dreimal die Rüstung gewechselt. DREIMAL. Überall Glitzer und Kuchenkrümel...",
+	},
+	{
+		"id": "haruto", "name": "Haruto", "title": "der Cheat-Held", "speed": 4.0,
+		"looks": ["asche", "staub"], "dust": 1.25, "slime": 0.75,
+		"bio": "Haruto, der Cheat-Held. Früher Büroangestellter, dann kam Truck-kun, jetzt ist er Level 999 und weiß es angeblich nicht. Benutzt für jeden Schleim einen Feuerball. Einen \"ganz normalen\".",
+		"enter": "Oh nein, Ysabael... Haruto, der Cheat-Held, betritt den Dungeon. Halt dich fest.",
+		"quips": ["Habe ich es etwa schon wieder übertrieben?", "Status! ...Level 999? Ist das viel?", "Ich wollte doch nur ein ruhiges Leben.", "Das war nur ein ganz normaler Feuerball."],
+		"fight": ["Feuerball! Ein ganz kleiner!", "Ups. Zu stark.", "Oh, war das etwa ein Gegner?"],
+		"notice": ["Mein Gefahrensinn kribbelt... ach nee, nur ein NPC.", "Hm, eine Putzfrau im Dungeon? Gibt's nicht. Weiter!"],
+		"boss": "Hä? Der Boss war schon besiegt? Ach, das war ich.",
+		"done": "Haruto ist durch. Er hat den halben Dungeon in Asche gelegt und sich dafür entschuldigt. Bei niemandem.",
+	},
+	{
+		"id": "schlabbert", "name": "Schlabbert", "title": "der wiedergeborene Schleim", "speed": 3.4,
+		"looks": ["staub"], "dust": 0.7, "slime": 1.6,
+		"bio": "Schlabbert, der wiedergeborene Schleim. War mal Buchhalter, jetzt ist er ein blauer Schleim mit Heldenlizenz. Hinterlässt überall... sich selbst. Sehr viel Schleim. Sehr freundlich.",
+		"enter": "Ysabael! Schlabbert, der wiedergeborene Schleim, betritt den Dungeon. Das wird... feucht.",
+		"quips": ["Blubb! Ich war mal Buchhalter!", "Wiedergeboren als Schleim. Hätte schlimmer kommen können.", "Ich absorbiere das mal eben.", "Hallo Kollegen! ...Oh, ihr seid Gegner?"],
+		"fight": ["Schleim-Umarmung!", "Blubb-Attacke!", "Tut mir leid, ist mein Job!"],
+		"notice": ["Hat mich da wer angeguckt? Nö. Niemand guckt Schleime an.", "Blubb? ...Hm, da war nichts."],
+		"boss": "König Wabbel? Cousin! ...Sorry, Cousin. Quest ist Quest.",
+		"done": "Schlabbert ist durch. Er war sehr höflich und hat ALLES vollgeschleimt. Das Schleimfass wird sich freuen.",
+	},
+]
 
 ## Things the heroes left lying around (picked up with the Greifzange, brought to the treasure chest).
 const LOOT := [
@@ -127,22 +167,22 @@ const UPGRADES := [
 	{"id": "finder", "name": "Fleckensucher", "desc": "Zeigt übrige Flecken auf der Karte", "cost": 200},
 ]
 
-const INTRO := "Ysabael, da bist du ja! Rüstella, die Scharlach-Ritterin, ist gerade durch den GANZEN Dungeon gestürmt. Bis zum Bossraum ist alles vollgeschleimt und vollgestaubt.\n\nHol dir am Putzregal (links) Besen und Anti-Schleim-Spray: hinlaufen und E drücken. Dann zielst du mit dem Fadenkreuz auf einen Fleck und hältst die linke Maustaste. Ein Beutel fasst nur eine Sorte Dreck: Staub in die Schuttrutsche, Schleim ins Schleimfass.\n\nMein Siegel dort hinten leuchtet heller, je sauberer der Dungeon ist. Ist ein Bereich fast sauber, öffne ich die Tür zum nächsten.\n\n(Klick ins Bild, um loszulegen. WASD laufen, Maus schauen, 1 / 2 / 3 oder Mausrad wechselt das Werkzeug, M für die große Karte, Esc gibt die Maus frei.)"
+const INTRO := "Ysabael, da bist du ja! Psst, gleich stürmt eine Heldin durch: Rüstella, die Scharlach-Ritterin. Keine Angst, Helden sehen uns nicht, für die sind wir nur Hintergrund-NPCs. Schau ruhig zu, wie sie den Dungeon verwüstet, oder lauf ihr hinterher.\n\nDanach räumst du auf. Hol dir am Putzregal (an der Wand hinter dir) Besen und Anti-Schleim-Spray: hinlaufen und E drücken. Dann zielst du mit dem Fadenkreuz auf einen Fleck und hältst die linke Maustaste. Ein Beutel fasst nur eine Sorte Dreck: Staub in die Schuttrutsche, Schleim ins Schleimfass.\n\nMein Siegel dort hinten leuchtet heller, je sauberer der Dungeon ist. Ist ein Bereich fast sauber, öffne ich die Tür zum nächsten. Und wenn du mich brauchst: Komm her und drück E, dann quatschen wir.\n\n(Klick ins Bild, um loszulegen. WASD laufen, Maus schauen, 1 / 2 / 3 oder Mausrad wechselt das Werkzeug, M für die große Karte, Esc gibt die Maus frei.)"
 
-## Lumina's line when Ysabael enters a room for the first time.
+## Lumina's line when Ysabael enters a room for the first time. {held} = name of the last hero.
 const ROOM_LINES := {
-	"a": "Der Eingangsgang. Rüstella ist hier mit Anlauf durchgerannt. Siehst du die Schleimspritzer an den Wänden?",
-	"V": "Die Vorratskammer! Hier lagern die Monster ihre Snacks. Rüstella hat natürlich nur nach Erdbeerkuchen gesucht.",
+	"a": "Der Eingangsgang. {held} ist hier mit Anlauf durchgerannt. Siehst du die Schleimspritzer an den Wänden?",
+	"V": "Die Vorratskammer! Hier lagern die Monster ihre Snacks. {held} hat natürlich alle Kisten durchwühlt.",
 	"K": "Die große Kreuzung. Links geht es zum Fallenraum, rechts zur Schatzkammer und geradeaus zum Wachraum.",
-	"b": "Ein Seitengang. Auch hier hat Rüstella gekrümelt.",
+	"b": "Ein Seitengang. Auch hier war {held} schon.",
 	"F": "Der Fallenraum. Alle Fallen ausgelöst, wie immer. Helden lesen nie die Warnschilder.",
 	"T": "Die Schatzkammer! In die große Truhe kommt alles, was die Helden liegen lassen. Daraus mache ich neue Beute für die Truhen.",
 	"W": "Der Wachraum. Sonst spielen die Skelett-Wachen hier Karten... Oh, am Waffenständer hängt die Greifzange! Damit sammelst du den Heldenkram ein.",
 	"c": "Gleich kommt der Bossraum. Mach dich auf etwas gefasst.",
-	"X": "Der Bossraum... und da liegt König Wabbel. Rüstella hat ihn mit einem einzigen Schlag plattgemacht. Mach sein Zimmer sauber, dann kommt er wieder zu Kräften.",
+	"X": "Der Bossraum... und da liegt König Wabbel. {held} hat ihn mit einem einzigen Schlag plattgemacht. Mach sein Zimmer sauber, dann kommt er wieder zu Kräften.",
 }
 const SECRET_LINES := {
-	"s": "Eine Geheimnische! Rüstellas Fußspuren führen genau hierher. Was hat sie hier bloß gemacht?",
+	"s": "Eine Geheimnische! Die Fußspuren der Helden führen genau hierher. Was haben die hier bloß gemacht?",
 	"t": "Die geheime Bibliothek! Hier verstecke ich meine Light Novels vor den Helden.",
 	"p": "Hinter dem Bossraum? Da war ich ja seit Jahrhunderten nicht mehr...",
 }
@@ -154,8 +194,8 @@ const DELIVER_LINES := {
 	"dust": [
 		"Aus dem Schutt knete ich einen kleinen Golem. Ich nenne ihn Günther.",
 		"Steinbrocken! Daraus wird ein Stein-Mimic, der wie eine Schatztruhe aussieht. Hihi~",
-		"Sauber sortiert! Rüstella hat übrigens schon wieder drei Rüstungen liegen lassen...",
-		"Glitzer im Schutt? Das war bestimmt Rüstellas Verwandlungs-Magie.",
+		"Sauber sortiert! Helden merken nie, wie viel Arbeit so ein Dungeon macht.",
+		"Ordentlich sortiert, Ysabael. Daraus wird ein schöner, staubiger Golem.",
 	],
 	"slime": [
 		"Frischer Schleim! Daraus werden die süßesten Schleime im ganzen Dungeon~",
@@ -165,8 +205,20 @@ const DELIVER_LINES := {
 	"loot": [
 		"Heldenkram! Daraus mache ich neue Beute für die Truhen. Die Helden freuen sich dann über ihre eigenen alten Sachen.",
 		"Noch ein Selfie-Stab? Die Helden halten die Welt echt für ein Spiel.",
-		"Eine leere Kuchenschachtel... Rüstella isst im Dungeon. Im DUNGEON!",
+		"Eine leere Kuchenschachtel... Wer isst denn im Dungeon? Im DUNGEON!",
 	],
 }
 const MONSTER_NAMES := {"slime": "Schleime", "golem": "Golems", "bat": "Fledermäuse", "mimic": "Mimics"}
-const ALL_CLEAN := "Der ganze Dungeon glänzt! Mein Siegel strahlt, alle Monster sind wieder eingezogen und König Wabbel macht schon Dehnübungen.\n\nBewertung der Heldengilde: »1 Stern. Zu sauber, keine Atmosphäre.« Pff.\n\nDrück R, dann lasse ich den nächsten Helden durch."
+const ALL_CLEAN := "Der ganze Dungeon glänzt! Mein Siegel strahlt, alle Monster sind wieder eingezogen und König Wabbel macht schon Dehnübungen.\n\nBewertung der Heldengilde: »1 Stern. Zu sauber, keine Atmosphäre.« Pff.\n\nKomm zu mir ins Basislager und sag Bescheid (E), dann lasse ich den nächsten Helden rein. (Oder einfach R drücken.)"
+
+## What Lumina chats about when Ysabael asks her (E at Lumina, "Erzähl mal was!").
+const GOSSIP := [
+	"Weißt du, wie die Helden hierherkommen? Meistens Truck-kun. Der Arme hat mehr Leute in andere Welten geschickt als ich.",
+	"Ich verteile den Helden immer einen Cheat-Skill. Ich hab mal \"Unendlich Putzen\" angeboten. Keiner wollte ihn.",
+	"Die Heldengilde bewertet Dungeons wie Restaurants. Wir haben 3,8 Sterne. Abzug gab es für \"zu wenig Schatztruhen-Mimics\".",
+	"König Wabbel trainiert heimlich für die nächste Runde. Bisher hat er es geschafft, sich zweimal hinzusetzen.",
+	"Ich habe 400 Jahre lang allein geputzt, bevor du kamst. Glaub mir, du bist das Beste, was diesem Dungeon passiert ist.",
+	"Wenn ein Held \"Status Open\" ruft, öffne ich manchmal heimlich ein Fenster. Ein echtes. Mit frischer Luft.",
+	"Hinter manchen Wänden klingt es hohl. Die Helden finden das nie. Die rennen immer nur geradeaus.",
+	"Hast du schon mal einen Helden gesehen, der hinter sich aufräumt? Ich auch nicht. Und ich bin unsterblich.",
+]

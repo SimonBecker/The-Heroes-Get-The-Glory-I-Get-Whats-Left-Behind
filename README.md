@@ -7,7 +7,10 @@ Du räumst auf, damit **Göttin Lumina** den Dungeon wieder mit frischen Monster
 
 ## Dungeon 1 (Startszene)
 
-Das Spiel startet im **ersten Dungeon**. Rüstella, die Scharlach-Ritterin, ist durchgestürmt, und du räumst als Hexe **Ysabael** hinter ihr auf.
+Das Spiel startet im **ersten Dungeon**. Gleich am Anfang stürmt Rüstella, die Scharlach-Ritterin, live durch den Dungeon, und du räumst als Hexe **Ysabael** hinter ihr auf.
+
+- **Helden live:** Helden erscheinen im Beschwörungskreis im Basislager und rennen durch den ganzen Dungeon bis zu König Wabbel. Du siehst sie, sie sehen dich nicht (für Helden ist Ysabael nur ein Hintergrund-NPC). Der Dreck taucht dort auf, wo sie vorbeirennen, und sie hauen unterwegs die Monster um. Unten im Bild steht, wer gerade drin ist, auf der Karte ist es der rote Punkt. Reihenfolge: Rüstella (Glitzer und Kuchenkrümel), Haruto, der Cheat-Held (Asche und Staub), Schlabbert, der wiedergeborene Schleim (sehr viel Schleim).
+- **Göttin Lumina in echt:** Sie schwebt im Basislager neben ihrem Siegel. Hingehen und **E** drücken: Sie sagt dir, wie sauber der Dungeon ist, erzählt vom Heldenbuch, plaudert ein bisschen und lässt den nächsten Helden rein, wenn alles glänzt. Öffnet sie eine versiegelte Tür oder ist alles sauber, kommt sie persönlich vorbei.
 
 - **Aufbau:** drei Bereiche mit zusammen 10 Räumen und Gängen.
   - *Bereich 1:* Basislager (Putzregal, Schuttrutsche, Schleimfass, Siegel der Göttin), Eingangsgang, Vorratskammer
@@ -16,11 +19,11 @@ Das Spiel startet im **ersten Dungeon**. Rüstella, die Scharlach-Ritterin, ist 
 - **Siegel der Göttin:** leuchtet heller, je sauberer der Dungeon ist (ein Edelstein pro Bereich). Ist ein Bereich zu 80 % sauber, öffnet Lumina die versiegelte Tür zum nächsten.
 - **Saubere Räume** geben einen kleinen Mana-Bonus, und die Monster ziehen sichtbar wieder ein (Schleime, Golems, Fledermäuse, ein Mimic). Ist der Bossraum sauber, steht König Wabbel wieder auf.
 - **Boss-Loot:** Im Bossraum (und ein bisschen im Wachraum und in der Schatzkammer) liegt Heldenkram: leere Trankflaschen, Helme, Schilde, zerbrochene Schwerter, Kuchenschachteln, Selfie-Stäbe, Schwerter in den Wänden. Den sammelst du mit der **Greifzange** (Taste 3) und bringst ihn zur Schatztruhe.
-- **Geheimnisse:** Drei Wände sind hohl. Rüstellas Fußspuren führen hin, und die Wände haben feine Risse. Hinschauen und **E** drücken. In jedem Geheimraum liegt ein Fund fürs **Sammelalbum** (im Putzregal), einer davon ist der legendäre Schatz des Dungeons.
+- **Geheimnisse:** Drei Wände sind hohl. Die Fußspuren der Helden führen hin, und die Wände haben feine Risse. Hinschauen und **E** drücken. In jedem Geheimraum liegt ein Fund fürs **Sammelalbum** (im Putzregal), einer davon ist der legendäre Schatz des Dungeons.
 - **Karte:** klein oben rechts, groß mit **M**. Sie zeigt nur Räume, in denen du schon warst, und färbt sie golden, wenn sie sauber sind.
 - **Putzen** wie im alten Testraum: Fadenkreuz auf einen Fleck, linke Maustaste halten. Falsches Werkzeug verschmiert nur. Ein Beutel fasst nur eine Sorte.
 - **Verbesserungen** im Putzregal: Beutel Stufe 2 und 3, Sprühdüse, Putzschuhe, breiter Besenkopf, Abgabe-Portal an der Kreuzung, Fleckensucher (zeigt übrige Flecken auf der Karte).
-- Ist der ganze Dungeon sauber, lässt Lumina mit **R** den nächsten Helden durch: neuer Dreck, die Türen bleiben offen.
+- Ist der ganze Dungeon sauber, sag Lumina Bescheid (oder drück **R**), dann lässt sie den nächsten Helden durch: Er rennt live durch, neuer Dreck, die Türen bleiben offen.
 
 Alles wird automatisch gespeichert (`user://dungeon_1.json`): sauber gemachte Flecken, Mana, Werkzeuge, Türen, Geheimräume, Album und wo du stehst.
 Im Putzregal gibt es unten „Spielstand zurücksetzen“ und den Weg zum alten 3D-Prototyp.
