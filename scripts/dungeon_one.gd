@@ -63,7 +63,7 @@ const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const DIRS8 := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1)]
 
 const LUMINA_HOME := Vector3(4.4, 0, 4.5)  # in the base camp, right next to her seal
-const SUMMON_POS := Vector3(4.5, 0, -3.0)  # the heroes' summoning circle in the base camp
+const SUMMON_POS := Vector3(4.8, 0, -0.5)  # the heroes' summoning circle in the base camp
 const HERO_ROUTE := ["V", "K", "F", "T", "W", "X"]  # rooms a hero storms through, in this order
 const HERO_REVEAL := 3.6  # dirt appears where the hero runs past
 
