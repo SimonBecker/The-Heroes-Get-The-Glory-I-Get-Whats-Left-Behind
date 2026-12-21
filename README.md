@@ -5,9 +5,24 @@ Ein gemütliches Incremental-Aufräumspiel im Isekai-Stil (inspiriert von *Sort 
 Der Isekai-Held ist gerade durch den Dungeon gestürmt, hat alle Monster umgehauen und ein riesiges Chaos hinterlassen.
 Du räumst auf, damit **Göttin Lumina** den Dungeon wieder mit frischen Monstern für den nächsten Helden bestücken kann.
 
+## Sortier-Testraum (Startszene)
+
+Das Spiel startet im **Sortier-Testraum**: ein kleiner Raum, in dem du als Hexe **Ysabael** den Sortier-Loop aus dem Game-Design-Dokument ausprobierst.
+
+- **Putzregal** (links am Start): hinlaufen und **E** drücken. Dort nimmst du **Besen** und **Anti-Schleim-Spray** und kaufst mit Mana Verbesserungen (Beutel Stufe 2, Sprühdüse fein, Putzschuhe).
+- **Zielen:** Geputzt wird nur im kleinen Kreis unter dem Fadenkreuz. Linke Maustaste gedrückt halten. Der Kreis wird grün, wenn das Werkzeug passt, und orange, wenn nicht.
+- **Werkzeug wechseln:** Taste **1** / **2** oder Mausrad.
+- **Falsches Werkzeug** verschmiert den Fleck nur (er wird größer), es gibt keinen Fortschritt.
+- **Beutel:** fasst 6 Einheiten und immer nur eine Sorte Dreck. Ein fertiger Fleck ist eine Einheit. Saubere Flecken ohne Verschmieren geben **Glanz-Bonus**.
+- **Abgabe:** Staub in die **Schuttrutsche**, Schleim ins **Schleimfass** (E drücken). Dafür gibt es Mana, mit Bonus für einen vollen Beutel.
+- Ist der ganze Raum sauber, gibt es einen Bonus, und mit **R** kommt neuer Dreck.
+- **Esc** gibt die Maus frei. Im Putzregal kommst du unten zum alten 3D-Prototyp.
+
+Mana und gekaufte Verbesserungen werden gespeichert (`user://sortier_testraum.json`). Die Zahlen stehen oben in `scripts/sort_room.gd`.
+
 ## 3D-Version (Ego-Perspektive)
 
-Das Spiel startet in der **3D-Version**: Du stehst als Dungeon-Hüterin selbst im Dungeon-Raum (First-Person) und hast den Besen in der Hand.
+In der **3D-Version** (erreichbar über das Putzregal im Testraum) stehst du als Dungeon-Hüterin selbst im Dungeon-Raum (First-Person) und hast den Besen in der Hand.
 
 - **Umschauen:** Einmal ins Bild klicken, dann schaust du dich mit der Maus um. **Esc** gibt die Maus wieder frei (z. B. für den Putz-Laden).
 - **Laufen:** W/S oder Pfeil hoch/runter, A/D zur Seite. Alternativ die linke Maustaste gedrückt halten, dann läufst du geradeaus.
@@ -48,6 +63,7 @@ Selbst als Web-Version exportieren: *Projekt → Exportieren… → Web* (beim e
 
 | Datei | Inhalt |
 | --- | --- |
+| `scripts/sort_room.gd` | Sortier-Testraum: Putzregal, Werkzeuge, Flecken, Beutel, Abgabepunkte, Mana |
 | `scripts/main.gd` | Spielstand, Upgrades, Oberfläche, Speichern (für 2D und 3D) |
 | `scripts/main_3d.gd` | Anpassungen für die 3D-Version (eigener Spielstand, Besen-Größen in Metern) |
 | `scripts/dungeon_3d.gd` | 3D-Raum, Spielfigur, Kamera, Dreck, Monster, Held, Göttin, Effekte |
