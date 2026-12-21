@@ -98,10 +98,10 @@ const DUST_LOOKS := {
 	"staub": {"a": Color(0.42, 0.36, 0.28), "b": Color(0.56, 0.48, 0.36), "rock": true},
 	"glitzer": {"a": Color(0.95, 0.55, 0.85), "b": Color(1.0, 0.85, 0.45), "rock": false},  # Rüstella's armor-change glitter
 	"kuchen": {"a": Color(0.98, 0.9, 0.75), "b": Color(0.9, 0.3, 0.38), "rock": false},  # strawberry cake crumbs
-	"asche": {"a": Color(0.2, 0.19, 0.21), "b": Color(0.45, 0.4, 0.4), "rock": true},  # Haruto's "just a normal fireball"
-	"nudeln": {"a": Color(1.0, 0.88, 0.5), "b": Color(0.95, 0.75, 0.35), "rock": false},  # Ramenzo's noodle soup
-	"russ": {"a": Color(0.16, 0.14, 0.2), "b": Color(0.55, 0.45, 0.85), "rock": true},  # soot from Sinistro's purple lightning
-	"fell": {"a": Color(0.95, 0.94, 0.92), "b": Color(0.8, 0.78, 0.75), "rock": false},  # Wauzimaru sheds
+	"asche": {"a": Color(0.2, 0.19, 0.21), "b": Color(0.45, 0.4, 0.4), "rock": true},  # Takeshi's "just a normal fireball"
+	"nudeln": {"a": Color(1.0, 0.88, 0.5), "b": Color(0.95, 0.75, 0.35), "rock": false},  # Haruto's noodle soup
+	"russ": {"a": Color(0.16, 0.14, 0.2), "b": Color(0.55, 0.45, 0.85), "rock": true},  # soot from Kasuke's purple lightning
+	"fell": {"a": Color(0.95, 0.94, 0.92), "b": Color(0.8, 0.78, 0.75), "rock": false},  # Inusasha sheds
 }
 
 ## The heroes who storm through the dungeon, one per run, in this order (then it starts again).
@@ -120,15 +120,15 @@ const HEROES := [
 		"done": "Rüstella ist durch. Sie hat unterwegs dreimal die Rüstung gewechselt. DREIMAL. Überall Glitzer und Kuchenkrümel...",
 	},
 	{
-		"id": "haruto", "name": "Haruto", "title": "der Cheat-Held", "speed": 4.0,
+		"id": "takeshi", "name": "Takeshi", "title": "der Cheat-Held", "speed": 4.0,
 		"looks": ["asche", "staub"], "dust": 1.25, "slime": 0.75,
-		"bio": "Haruto, der Cheat-Held. Früher Büroangestellter, dann kam Truck-kun, jetzt ist er Level 999 und weiß es angeblich nicht. Benutzt für jeden Schleim einen Feuerball. Einen \"ganz normalen\".",
-		"enter": "Oh nein, Ysabael... Haruto, der Cheat-Held, betritt den Dungeon. Halt dich fest.",
+		"bio": "Takeshi, der Cheat-Held. Früher Büroangestellter, dann kam Truck-kun, jetzt ist er Level 999 und weiß es angeblich nicht. Benutzt für jeden Schleim einen Feuerball. Einen \"ganz normalen\".",
+		"enter": "Oh nein, Ysabael... Takeshi, der Cheat-Held, betritt den Dungeon. Halt dich fest.",
 		"quips": ["Habe ich es etwa schon wieder übertrieben?", "Status! ...Level 999? Ist das viel?", "Ich wollte doch nur ein ruhiges Leben.", "Das war nur ein ganz normaler Feuerball."],
 		"fight": ["Feuerball! Ein ganz kleiner!", "Ups. Zu stark.", "Oh, war das etwa ein Gegner?"],
 		"notice": ["Mein Gefahrensinn kribbelt... ach nee, nur ein NPC.", "Hm, eine Putzfrau im Dungeon? Gibt's nicht. Weiter!"],
 		"boss": "Hä? Der Boss war schon besiegt? Ach, das war ich.",
-		"done": "Haruto ist durch. Er hat den halben Dungeon in Asche gelegt und sich dafür entschuldigt. Bei niemandem.",
+		"done": "Takeshi ist durch. Er hat den halben Dungeon in Asche gelegt und sich dafür entschuldigt. Bei niemandem.",
 	},
 	{
 		"id": "schlabbert", "name": "Schlabbert", "title": "der wiedergeborene Schleim", "speed": 3.4,
@@ -142,48 +142,48 @@ const HEROES := [
 		"done": "Schlabbert ist durch. Er war sehr höflich und hat ALLES vollgeschleimt. Das Schleimfass wird sich freuen.",
 	},
 	{
-		"id": "ramenzo", "name": "Ramenzo", "title": "der laute Ninja", "speed": 5.0,
+		"id": "haruto", "name": "Haruto", "title": "der laute Ninja", "speed": 5.0,
 		"looks": ["nudeln", "staub"], "dust": 1.3, "slime": 0.8,
-		"bio": "Ramenzo, der laute Ninja aus dem Nudeldorf. Knallorange, also ungefähr so unauffällig wie ein Feuerwerk. Will der größte Ninja aller Zeiten werden und erzählt das JEDEM. Isst Nudelsuppe im Laufen. Kleckert im Laufen.",
-		"enter": "Hörst du das, Ysabael? Das ist Ramenzo, der laute Ninja. Ninjas sollten eigentlich leise sein...",
+		"bio": "Haruto, der laute Ninja aus dem Nudeldorf. Knallorange, also ungefähr so unauffällig wie ein Feuerwerk. Will der größte Ninja aller Zeiten werden und erzählt das JEDEM. Isst Nudelsuppe im Laufen. Kleckert im Laufen.",
+		"enter": "Hörst du das, Ysabael? Das ist Haruto, der laute Ninja. Ninjas sollten eigentlich leise sein...",
 		"quips": ["Ich werde der größte Ninja aller Zeiten!", "Ich bin viele!", "Hat hier jemand Nudelsuppe?", "Ich gebe niemals auf! ...Wo geht's lang?"],
 		"fight": ["Ninja-Wirbel!", "Ich bin viele!", "Nimm das, echt jetzt!"],
 		"notice": ["Ha! Ich spüre eine Präsenz! ...Nee, war meine Suppe.", "Ein Ninja sieht alles! ...Außer dich, offenbar."],
 		"boss": "Ich hab gewonnen! Jetzt erstmal eine große Nudelsuppe!",
-		"done": "Ramenzo ist durch. Er hat sich zehnmal verdoppelt, und alle zehn haben Nudelsuppe verschüttet. Überall Nudeln, Ysabael. ÜBERALL.",
+		"done": "Haruto ist durch. Er hat sich zehnmal verdoppelt, und alle zehn haben Nudelsuppe verschüttet. Überall Nudeln, Ysabael. ÜBERALL.",
 	},
 	{
-		"id": "sinistro", "name": "Sinistro", "title": "der ewige Rivale", "speed": 4.4,
+		"id": "kasuke", "name": "Kasuke", "title": "der ewige Rivale", "speed": 4.4,
 		"looks": ["russ", "staub"], "dust": 1.0, "slime": 0.9,
-		"bio": "Sinistro, der ewige Rivale. Dunkler Umhang, dunkle Vergangenheit, dunkle Laune. Redet fast nur in einem Wort: »Hmpf.« Lässt lila Blitze los, wenn er beleidigt ist. Er ist immer beleidigt.",
-		"enter": "Ysabael... Sinistro, der ewige Rivale, betritt den Dungeon. Er guckt schon wieder so finster.",
+		"bio": "Kasuke, der ewige Rivale. Dunkler Umhang, dunkle Vergangenheit, dunkle Laune. Redet fast nur in einem Wort: »Hmpf.« Lässt lila Blitze los, wenn er beleidigt ist. Er ist immer beleidigt.",
+		"enter": "Ysabael... Kasuke, der ewige Rivale, betritt den Dungeon. Er guckt schon wieder so finster.",
 		"quips": ["Hmpf.", "Ich gehe meinen eigenen Weg.", "Ihr seid alle unter meinem Niveau.", "...Hmpf."],
 		"fight": ["Lila Blitz!", "Zu langsam.", "Hmpf."],
 		"notice": ["Ich spüre, dass mich jemand beobachtet. ...Hmpf. Egal.", "Da war doch... Hmpf. Nichts."],
 		"boss": "Zu schwach. ...Hmpf.",
-		"done": "Sinistro ist durch. Er hat kein einziges Wort gesagt außer »Hmpf« und überall lila Ruß verteilt. Teenager...",
+		"done": "Kasuke ist durch. Er hat kein einziges Wort gesagt außer »Hmpf« und überall lila Ruß verteilt. Teenager...",
 	},
 	{
-		"id": "mandarino", "name": "Mandarino", "title": "der Seelenmäher", "speed": 4.2,
+		"id": "ichiko", "name": "Ichiko", "title": "der Seelenmäher", "speed": 4.2,
 		"looks": ["staub"], "dust": 1.4, "slime": 0.8,
-		"bio": "Mandarino, der Seelenmäher. Orange Haare, schwarze Robe und ein Hackmesser, das größer ist als er selbst. Wollte eigentlich nur zur Schule gehen. Haut seitdem alles kurz und klein. Vor allem Wände.",
-		"enter": "Pass auf, Ysabael! Mandarino, der Seelenmäher, betritt den Dungeon. Mit DEM Messer. Meine armen Wände...",
+		"bio": "Ichiko, der Seelenmäher. Orange Haare, schwarze Robe und ein Hackmesser, das größer ist als er selbst. Wollte eigentlich nur zur Schule gehen. Haut seitdem alles kurz und klein. Vor allem Wände.",
+		"enter": "Pass auf, Ysabael! Ichiko, der Seelenmäher, betritt den Dungeon. Mit DEM Messer. Meine armen Wände...",
 		"quips": ["Ich wollte doch nur zur Schule!", "Mein Messer hat einen Namen. Ich verrate ihn nicht.", "Ganz schön viele Seelen hier.", "Hrraaah!"],
 		"fight": ["Mondsichel-Hieb!", "Hrraaah!", "Aus dem Weg!"],
 		"notice": ["Hm, ein Geist? ...Nee, zu sauber für einen Geist.", "Ich seh Geister, aber dich seh ich nicht. Komisch."],
 		"boss": "Fertig. Kann ich jetzt zur Schule?",
-		"done": "Mandarino ist durch. Er hat mit seinem Riesenmesser die halben Wände zu Schutt gehackt. Das wird ein Staub-Marathon, Ysabael.",
+		"done": "Ichiko ist durch. Er hat mit seinem Riesenmesser die halben Wände zu Schutt gehackt. Das wird ein Staub-Marathon, Ysabael.",
 	},
 	{
-		"id": "wauzimaru", "name": "Wauzimaru", "title": "der Halbdämon", "speed": 5.2,
+		"id": "inusasha", "name": "Inusasha", "title": "der Halbdämon", "speed": 5.2,
 		"looks": ["fell", "staub"], "dust": 1.2, "slime": 0.9,
-		"bio": "Wauzimaru, der Halbdämon. Lange weiße Haare, rote Kutte und flauschige Hundeohren, die er HASST, wenn man sie anfasst. Haart. Sehr. Hat ein Schwert, das aussieht wie ein riesiger Zahn.",
-		"enter": "Ysabael, schnell! Wauzimaru, der Halbdämon, kommt. Ich hab gerade erst die Fellknäuel vom letzten Mal weggesaugt...",
+		"bio": "Inusasha, der Halbdämon. Lange weiße Haare, rote Kutte und flauschige Hundeohren, die er HASST, wenn man sie anfasst. Haart. Sehr. Hat ein Schwert, das aussieht wie ein riesiger Zahn.",
+		"enter": "Ysabael, schnell! Inusasha, der Halbdämon, kommt. Ich hab gerade erst die Fellknäuel vom letzten Mal weggesaugt...",
 		"quips": ["Ich bin kein Hund!", "Ich rieche... Erdbeerkuchen? Nein, Schleim.", "Fass meine Ohren nicht an!", "Wuff. ...Das hab ich nicht gesagt!"],
 		"fight": ["Krallen-Wirbel!", "Grrr!", "Ich bin KEIN Hund!"],
 		"notice": ["Schnüffel... Hier riecht es nach Putzmittel. Komisch.", "Meine Ohren hören einen Besen. ...Einbildung."],
 		"boss": "Ha! Der Wackelpudding war keine Herausforderung!",
-		"done": "Wauzimaru ist durch. Er hat in jedem Raum gehaart. Ich könnte aus dem Fell einen zweiten Wauzimaru stricken.",
+		"done": "Inusasha ist durch. Er hat in jedem Raum gehaart. Ich könnte aus dem Fell einen zweiten Inusasha stricken.",
 	},
 ]
 
