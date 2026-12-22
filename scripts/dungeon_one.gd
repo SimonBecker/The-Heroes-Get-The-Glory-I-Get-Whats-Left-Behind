@@ -3760,7 +3760,7 @@ func _build_hero_model(id: String) -> Dictionary:
 		hair = Color(0.95, 0.95, 0.97)
 		top = Color(0.8, 0.15, 0.15)
 		bottom = Color(0.8, 0.15, 0.15)
-		blade = Color(0.78, 0.5, 0.24)
+		blade = Color(0.95, 0.93, 0.88)
 	var long_hair := id == "ruestella" or id == "inuboro"
 	# legs (pivot at the hip)
 	for sx in [-0.11, 0.11]:
@@ -3797,11 +3797,8 @@ func _build_hero_model(id: String) -> Dictionary:
 			if id == "erdbeero":  # a cleaver that is far too big
 				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.85), Vector3(0.04, 0.26, 1.35), Vector3.ZERO, "metal")
 				_part(arm_n, m_box, Color(0.85, 0.85, 0.9), Vector3(0, -0.5, 0.85), Vector3(0.042, 0.03, 1.35), Vector3.ZERO, "metal")
-			elif id == "inuboro":  # a curved wooden sword that somebody has been chewing on
-				# pieces along the blade: distance from the hand, height, width (the narrow ones are the bites)
-				for p in [[0.28, -0.62, 0.12], [0.44, -0.61, 0.15], [0.55, -0.635, 0.09], [0.67, -0.585, 0.18], [0.82, -0.55, 0.19], [0.93, -0.555, 0.1], [1.04, -0.48, 0.17]]:
-					_part(arm_n, m_box, blade, Vector3(0, p[1], p[0]), Vector3(0.05, p[2], 0.19), Vector3(-0.22 * p[0], 0, 0))
-				_part(arm_n, m_cone, blade, Vector3(0, -0.42, 1.2), Vector3(0.15, 0.2, 0.05), Vector3(PI / 2 - 0.35, 0, 0))
+			elif id == "inuboro":  # a big tooth of a sword
+				_part(arm_n, m_cone, blade, Vector3(0, -0.62, 0.7), Vector3(0.22, 1.0, 0.06), Vector3(PI / 2, 0, 0))
 			elif id == "nudoruto":  # just a little throwing knife
 				_part(arm_n, m_cone, Color(0.4, 0.4, 0.45), Vector3(0, -0.62, 0.3), Vector3(0.06, 0.25, 0.03), Vector3(PI / 2, 0, 0), "metal")
 			else:

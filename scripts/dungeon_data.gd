@@ -238,7 +238,7 @@ const HEROES := [
 	{
 		"id": "inuboro", "name": "Inuboro", "title": "der Halbdämon", "speed": 5.2,
 		"looks": ["fell", "staub"], "dust": 1.2, "slime": 0.9,
-		"bio": "Inuboro, der Halbdämon. Lange weiße Haare, rote Kutte und flauschige Hundeohren, die er HASST, wenn man sie anfasst. Haart. Sehr. Hat ein Holzschwert voller Bissspuren. Er sagt, er war das nicht.",
+		"bio": "Inuboro, der Halbdämon. Lange weiße Haare, rote Kutte und flauschige Hundeohren, die er HASST, wenn man sie anfasst. Haart. Sehr. Hat ein Schwert, das aussieht wie ein riesiger Zahn.",
 		"enter": "Ysabael, schnell! Inuboro, der Halbdämon, kommt. Ich hab gerade erst die Fellknäuel vom letzten Mal weggesaugt...",
 		"quips": ["Ich bin kein Hund!", "Ich rieche... Erdbeerkuchen? Nein, Schleim.", "Fass meine Ohren nicht an!", "Wuff. ...Das hab ich nicht gesagt!"],
 		"fight": ["Krallen-Wirbel!", "Grrr!", "Ich bin KEIN Hund!"],
