@@ -18,7 +18,7 @@ const RATINGS := ["Dreck", "Lärm", "Rücksicht"]
 ## face: where the face is in the picture (0 to 1), for the small bookmarks.
 const PAGES := {
 	"ruestella": {
-		"face": Vector2(0.586, 0.225),
+		"face": Vector2(0.586, 0.26),
 		"ratings": [3, 4, 1], "leaves": "Glitzer, Kuchenkrümel, Rüstungsteile",
 		"note": "Hat sich einmal bei einer Tür entschuldigt. Bei uns nie.",
 	},
