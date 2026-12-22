@@ -13,6 +13,7 @@ const StoneShader := preload("res://scripts/stone.gdshader")
 const GlowShader := preload("res://scripts/glow_sprite.gdshader")
 const VignetteShader := preload("res://scripts/vignette.gdshader")
 const LuminaModel := preload("res://scripts/lumina_model.gd")
+const HeroBook := preload("res://scripts/hero_book.gd")
 const SAVE_PATH := "user://dungeon_1.json"
 const OLD_PROTOTYPE := "res://main_3d.tscn"
 
@@ -177,6 +178,7 @@ var talk_panel: PanelContainer
 var talk_title: Label
 var talk_text: Label
 var talk_box: VBoxContainer
+var hero_book: Control
 var gossip_next := 0
 
 # Helm-Schleim, the helper (found in the boss room)
@@ -3391,7 +3393,7 @@ func _build_effects() -> void:
 # ---------------------------------------------------------------- Lumina in person
 
 func _menu_open() -> bool:
-	return shelf_panel.visible or talk_panel.visible
+	return shelf_panel.visible or talk_panel.visible or hero_book.visible
 
 
 ## Goddess Lumina: floats next to her seal in the base camp. Walk up to her and press E to talk.
@@ -3431,7 +3433,7 @@ func _update_lumina(delta: float) -> void:
 	lumina_name.visible = to.length() < 9.0
 	if rng.randf() < delta * 3.0:
 		_spark(lumina.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.9, 0.6))
-	if lumina_away > 0.0 and not talk_panel.visible:
+	if lumina_away > 0.0 and not talk_panel.visible and not hero_book.visible:
 		lumina_away -= delta
 		if lumina_away <= 0.0:
 			_lumina_teleport(LUMINA_HOME, 0.0)
@@ -3490,6 +3492,8 @@ func _build_talk_ui() -> void:
 	talk_panel.position = Vector2(330, 150)
 	talk_panel.custom_minimum_size = Vector2(620, 0)
 	talk_panel.visible = false
+	# long answers grow the panel, so keep it centered and every button on the screen
+	talk_panel.resized.connect(func(): talk_panel.position.y = clampf((720.0 - talk_panel.size.y) / 2.0, 12.0, 150.0))
 	ui.add_child(talk_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -3516,6 +3520,11 @@ func _build_talk_ui() -> void:
 	hero_banner.size = Vector2(800, 26)
 	hero_banner.visible = false
 	ui.add_child(hero_banner)
+	ui.move_child(hero_banner, 0)  # behind the talk panel
+
+	hero_book = HeroBook.new()
+	hero_book.closed.connect(_hero_book_closed)
+	ui.add_child(hero_book)
 
 
 func _open_talk() -> void:
@@ -3540,6 +3549,17 @@ func _close_talk() -> void:
 	set_mouse_look(true)
 
 
+## Lumina hands over her book. Closing it leads back to the talk.
+func _open_hero_book() -> void:
+	talk_panel.visible = false
+	hero_book.open(run)
+
+
+func _hero_book_closed() -> void:
+	talk_panel.visible = true
+	_talk("Na, wer ist dein Lieblingsheld? Also, vom Aussehen her. Vom Dreck her mag ich keinen.")
+
+
 ## Shows Lumina's answer and the things Ysabael can ask next.
 func _talk(text: String) -> void:
 	talk_text.text = text
@@ -3558,6 +3578,7 @@ func _talk(text: String) -> void:
 		talk_box.add_child(btn)
 	add.call("Wie sauber ist der Dungeon?", func(): _talk(_talk_status()), true)
 	add.call("Wer ist da gerade durchgerannt?" if hero.is_empty() else "Wer ist das da im Dungeon?", func(): _talk(_talk_heroes()), true)
+	add.call("Zeig mir das Heldenbuch!", _open_hero_book, true)
 	add.call("Erzähl mal was!", func():
 		_talk(D.GOSSIP[gossip_next % D.GOSSIP.size()])
 		gossip_next += 1, true)
@@ -3600,16 +3621,8 @@ func _talk_status() -> String:
 func _talk_heroes() -> String:
 	var h := _hero_for_run(run)
 	var text: String = ("Gerade drin: " if not hero.is_empty() else "Zuletzt hier: ") + h["bio"]
-	var counts := {}
-	for r in range(1, run + 1):
-		var id: String = _hero_for_run(r)["name"]
-		counts[id] = counts.get(id, 0) + 1
-	var book: Array = []
-	for id in counts:
-		book.append("%s: %d×" % [id, counts[id]])
-	text += "\n\nHeldenbuch (so oft schon durchgerannt): " + ", ".join(book)
 	var nxt := _hero_for_run(run + 1)
-	text += "\nAls Nächstes auf der Liste: %s, %s." % [nxt["name"], nxt["title"]]
+	text += "\n\nAls Nächstes auf der Liste: %s, %s." % [nxt["name"], nxt["title"]]
 	return text
 
 
@@ -3713,8 +3726,7 @@ func _build_hero_model(id: String) -> Dictionary:
 			_part(body, m_sphere, Color(0.08, 0.06, 0.12), Vector3(sx, 0.48, 0.36), Vector3(0.1, 0.14, 0.06), Vector3.ZERO, "", false)
 			_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.02, 0.52, 0.39), Vector3(0.04, 0.04, 0.02), Vector3.ZERO, "glow", false)
 		_part(body, m_box, Color(0.9, 0.35, 0.45), Vector3(0, 0.36, 0.41), Vector3(0.12, 0.03, 0.02))
-		# tiny hero headband and a tiny sword
-		_part(body, m_torus, Color(0.95, 0.3, 0.3), Vector3(0, 0.62, 0), Vector3(0.33, 0.25, 0.33))
+		# a tiny sword
 		_part(body, m_box, Color(0.85, 0.85, 0.9), Vector3(0.45, 0.45, 0.1), Vector3(0.04, 0.4, 0.07), Vector3(0, 0, -0.5), "metal")
 		_part(body, m_box, Color(0.85, 0.65, 0.3), Vector3(0.38, 0.3, 0.1), Vector3(0.16, 0.04, 0.06), Vector3(0, 0, -0.5))
 		return m
