@@ -3726,8 +3726,7 @@ func _build_hero_model(id: String) -> Dictionary:
 			_part(body, m_sphere, Color(0.08, 0.06, 0.12), Vector3(sx, 0.48, 0.36), Vector3(0.1, 0.14, 0.06), Vector3.ZERO, "", false)
 			_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.02, 0.52, 0.39), Vector3(0.04, 0.04, 0.02), Vector3.ZERO, "glow", false)
 		_part(body, m_box, Color(0.9, 0.35, 0.45), Vector3(0, 0.36, 0.41), Vector3(0.12, 0.03, 0.02))
-		# tiny hero headband and a tiny sword
-		_part(body, m_torus, Color(0.95, 0.3, 0.3), Vector3(0, 0.62, 0), Vector3(0.33, 0.25, 0.33))
+		# a tiny sword
 		_part(body, m_box, Color(0.85, 0.85, 0.9), Vector3(0.45, 0.45, 0.1), Vector3(0.04, 0.4, 0.07), Vector3(0, 0, -0.5), "metal")
 		_part(body, m_box, Color(0.85, 0.65, 0.3), Vector3(0.38, 0.3, 0.1), Vector3(0.16, 0.04, 0.06), Vector3(0, 0, -0.5))
 		return m
