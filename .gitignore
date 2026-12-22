@@ -5,4 +5,3 @@ export.cfg
 export_credentials.cfg
 *.translation
 .DS_Store
-__pycache__/

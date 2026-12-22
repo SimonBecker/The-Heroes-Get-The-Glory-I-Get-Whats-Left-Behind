@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4alqtpb8iink"
+uid="uid://b2br5x1s2n2t"
 path="res://.godot/imported/ruestella.webp-8e82ca61697aa9e9fdd1fa9b604097b3.ctex"
 metadata={
 "vram_texture": false
@@ -15,10 +15,10 @@ dest_files=["res://.godot/imported/ruestella.webp-8e82ca61697aa9e9fdd1fa9b604097
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

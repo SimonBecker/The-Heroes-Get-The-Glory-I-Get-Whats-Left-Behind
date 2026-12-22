@@ -1,7 +1,7 @@
 extends Control
 ## The hero book: Lumina's file on every hero who storms through the dungeon, one double page each.
 ## Heroes who have not been here yet only show up as a silhouette.
-## The portraits are drawn by code too, see art/heroes/ (render.py writes assets/heroes/*.webp).
+## Every hero needs two pictures (2:3) in assets/heroes/: <id>.webp and <id>_shadow.webp.
 
 signal closed
 
@@ -15,32 +15,40 @@ const MAX_DOTS := 5
 
 const RATINGS := ["Dreck", "Lärm", "Rücksicht"]
 ## ratings: 0 to 5 dots in the order of RATINGS. leaves: what Ysabael has to clean up. note: scribbled by Lumina.
+## face: where the face is in the picture (0 to 1), for the small bookmarks.
 const PAGES := {
 	"ruestella": {
+		"face": Vector2(0.586, 0.225),
 		"ratings": [3, 4, 1], "leaves": "Glitzer, Kuchenkrümel, Rüstungsteile",
 		"note": "Hat sich einmal bei einer Tür entschuldigt. Bei uns nie.",
 	},
 	"haruto": {
+		"face": Vector2(0.535, 0.325),
 		"ratings": [4, 3, 1], "leaves": "Asche, noch mehr Asche",
 		"note": "Sagt immer, er will seine Ruhe. ICH auch, Haruto. ICH AUCH.",
 	},
 	"schlabbert": {
+		"face": Vector2(0.56, 0.4),
 		"ratings": [4, 1, 4], "leaves": "Schleim. Einfach nur Schleim.",
 		"note": "Hat ein Formular für den Schaden ausgefüllt. In dreifacher Ausführung. Alle drei kleben.",
 	},
 	"nudoruto": {
+		"face": Vector2(0.49, 0.27),
 		"ratings": [5, 5, 0], "leaves": "Nudeln. Sogar an der Decke.",
 		"note": "Ich habe ihn drei Etagen tiefer noch gehört. Wir haben nur eine Etage.",
 	},
 	"sasuro": {
+		"face": Vector2(0.455, 0.245),
 		"ratings": [3, 1, 0], "leaves": "Lila Ruß und schlechte Stimmung",
 		"note": "Stand zehn Minuten dramatisch im Gang. Es war der Weg zum Klo.",
 	},
 	"erdbeero": {
+		"face": Vector2(0.555, 0.24),
 		"ratings": [5, 4, 1], "leaves": "Schutt, der vorher eine Wand war",
-		"note": "Fehlt laut Klassenbuch seit 214 Tagen. Der Schulranzen ist noch ganz neu.",
+		"note": "Fehlt laut Klassenbuch seit 214 Tagen. Den Schulranzen schleppt er trotzdem überallhin mit.",
 	},
 	"inuboro": {
+		"face": Vector2(0.475, 0.29),
 		"ratings": [4, 4, 1], "leaves": "Fellknäuel in jeder einzelnen Ecke",
 		"note": "Ich habe ›Sitz!‹ gesagt. Nur zum Spaß. Er saß.",
 	},
@@ -48,7 +56,7 @@ const PAGES := {
 
 var page := 0
 var run := 1  # how many heroes went through so far
-var portrait_bg: TextureRect
+var sheet: Control  # the taped-in sheet of paper with the portrait
 var portrait: TextureRect
 var seal: Label
 var name_label: Label
@@ -73,7 +81,7 @@ func _ready() -> void:
 func open(current_run: int) -> void:
 	run = maxi(1, current_run)
 	for i in tabs.size():
-		tabs[i]["face"].modulate = Color.WHITE if _met(i) else Color(0.1, 0.07, 0.14)
+		_fill_tab(i)
 	visible = true
 	_show_page((run - 1) % D.HEROES.size())
 
@@ -113,10 +121,7 @@ func _show_page(i: int) -> void:
 	var h: Dictionary = D.HEROES[page]
 	var p: Dictionary = PAGES[h["id"]]
 	var met := _met(page)
-	portrait_bg.texture = _texture(h["id"] + "_bg")
-	portrait_bg.modulate = Color.WHITE if met else Color(0.42, 0.36, 0.5)
-	portrait.texture = _texture(h["id"])
-	portrait.modulate = Color.WHITE if met else Color(0.07, 0.05, 0.1)
+	portrait.texture = _texture(h["id"], met)
 	seal.visible = not met
 	name_label.text = h["name"] if met else "???"
 	title_label.text = h["title"] if met else "noch nicht aufgetaucht"
@@ -134,13 +139,25 @@ func _show_page(i: int) -> void:
 	for k in tabs.size():
 		tabs[k]["style"].border_color = GOLD if k == page else Color(0.45, 0.33, 0.35, 0.6)
 		tabs[k]["style"].set_border_width_all(4 if k == page else 2)
-	portrait.pivot_offset = portrait.size * Vector2(0.5, 1.0)
-	portrait.scale = Vector2(0.97, 0.97)
-	create_tween().tween_property(portrait, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	sheet.scale = Vector2(0.97, 0.97)
+	create_tween().tween_property(sheet, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func _texture(id: String) -> Texture2D:
-	return load("res://assets/heroes/%s.webp" % id)
+func _texture(id: String, met: bool) -> Texture2D:
+	return load("res://assets/heroes/%s.webp" % (id if met else id + "_shadow"))
+
+
+## Bookmark picture: the face of a known hero, the whole silhouette of an unknown one.
+func _fill_tab(i: int) -> void:
+	var id: String = D.HEROES[i]["id"]
+	var met := _met(i)
+	var face: TextureRect = tabs[i]["face"]
+	var frame: Vector2 = face.get_parent().size
+	var w := frame.x * (2.3 if met else 1.0)
+	face.texture = _texture(id, met)
+	face.size = Vector2(w, w * 1.5)
+	var focus: Vector2 = PAGES[id]["face"] if met else Vector2(0.5, 0.5)
+	face.position = (frame / 2 - face.size * focus).clamp(frame - face.size, Vector2.ZERO)
 
 
 # ---------------------------------------------------------------- building the book
@@ -170,27 +187,39 @@ func _build() -> void:
 	fold.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fold)
 
-	# left page: the portrait
-	var pic := Rect2(paper.position.x + 34, paper.position.y + 24, 440, 550)
-	_box(pic.grow(9), Color(0.42, 0.24, 0.2), 10, 3, GOLD)
-	var clip := Control.new()
-	clip.position = pic.position
-	clip.size = pic.size
-	clip.clip_contents = true
-	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(clip)
-	portrait_bg = _picture(clip, pic.size)
-	portrait = _picture(clip, pic.size)
-	seal = _label("?", 150, Color(0.85, 0.72, 1.0, 0.9))
-	seal.size = pic.size
+	# left page: the portrait on a sheet of paper, taped in a little crooked
+	sheet = Control.new()
+	sheet.size = Vector2(388, 582)
+	sheet.position = paper.position + (half - sheet.size) / 2
+	sheet.pivot_offset = sheet.size / 2
+	sheet.rotation_degrees = -1.2
+	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(sheet)
+	var edge := Panel.new()
+	var es := StyleBoxFlat.new()
+	es.bg_color = Color(0.99, 0.92, 0.84)
+	es.shadow_color = Color(0.3, 0.16, 0.12, 0.35)
+	es.shadow_size = 7
+	es.shadow_offset = Vector2(2, 4)
+	edge.add_theme_stylebox_override("panel", es)
+	edge.size = sheet.size
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(edge)
+	portrait = _picture(sheet, sheet.size)
+	seal = _label("?", 150, Color(0.93, 0.85, 1.0, 0.92))
+	seal.size = sheet.size
 	seal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	seal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	clip.add_child(seal)
-	var caption := _label("Luminas Heldenbuch", 15, INK_SOFT)
-	caption.position = Vector2(pic.position.x, pic.end.y + 14)
-	caption.size = Vector2(pic.size.x, 24)
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(caption)
+	sheet.add_child(seal)
+	for corner in [[Vector2(-34, 2), -38.0], [Vector2(sheet.size.x - 62, 2), 38.0]]:
+		var tape := ColorRect.new()
+		tape.color = Color(0.96, 0.84, 0.55, 0.72)
+		tape.size = Vector2(96, 26)
+		tape.pivot_offset = tape.size / 2
+		tape.position = corner[0]
+		tape.rotation_degrees = corner[1]
+		tape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sheet.add_child(tape)
 
 	# right page: the file
 	var x := paper.get_center().x + 38
@@ -249,7 +278,6 @@ func _build() -> void:
 	var gap := 7.0
 	var tw := (w - gap * (D.HEROES.size() - 1)) / D.HEROES.size()
 	for i in D.HEROES.size():
-		var id: String = D.HEROES[i]["id"]
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0, 0, 0, 0)
 		sb.set_corner_radius_all(6)
@@ -261,12 +289,7 @@ func _build() -> void:
 		c.clip_contents = true
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(c)
-		var back := _picture(c, r.size)
-		back.texture = _texture(id + "_bg")
-		# zoomed in on the face
-		var face := _picture(c, r.size * 1.5)
-		face.position = Vector2(-r.size.x * 0.25, -r.size.y * 0.08)
-		face.texture = _texture(id)
+		var face := _picture(c, r.size)
 		var btn := Button.new()
 		btn.position = r.position
 		btn.size = r.size

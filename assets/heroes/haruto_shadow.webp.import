@@ -2,23 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cpe72hj5j5gds"
-path="res://.godot/imported/ruestella_bg.webp-48bf54e4b08c2c3fc6d5f4c8960dd55a.ctex"
+uid="uid://bxxbeg3ouctbm"
+path="res://.godot/imported/haruto_shadow.webp-be85fe14e7d8b0b40e26e0865b4fafc6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/ruestella_bg.webp"
-dest_files=["res://.godot/imported/ruestella_bg.webp-48bf54e4b08c2c3fc6d5f4c8960dd55a.ctex"]
+source_file="res://assets/heroes/haruto_shadow.webp"
+dest_files=["res://.godot/imported/haruto_shadow.webp-be85fe14e7d8b0b40e26e0865b4fafc6.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

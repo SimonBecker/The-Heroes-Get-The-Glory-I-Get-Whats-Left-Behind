@@ -2,23 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c07s40x4yjp0r"
-path="res://.godot/imported/inuboro_bg.webp-c5f77eaf785e2fad56a6a381808c9c90.ctex"
+uid="uid://c14co43tgk8un"
+path="res://.godot/imported/erdbeero_shadow.webp-ba5d6984b4f67ecb5f6c6a35e12800f8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/inuboro_bg.webp"
-dest_files=["res://.godot/imported/inuboro_bg.webp-c5f77eaf785e2fad56a6a381808c9c90.ctex"]
+source_file="res://assets/heroes/erdbeero_shadow.webp"
+dest_files=["res://.godot/imported/erdbeero_shadow.webp-ba5d6984b4f67ecb5f6c6a35e12800f8.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

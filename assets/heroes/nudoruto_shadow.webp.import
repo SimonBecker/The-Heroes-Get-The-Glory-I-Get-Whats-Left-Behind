@@ -2,23 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmjc2bgnxfovr"
-path="res://.godot/imported/haruto_bg.webp-ed346c1b1ab9d7c271c16f414173bc87.ctex"
+uid="uid://nqqfkvd1lvdk"
+path="res://.godot/imported/nudoruto_shadow.webp-5c8c1c4034c47b2ce7e61c26626f9eee.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/haruto_bg.webp"
-dest_files=["res://.godot/imported/haruto_bg.webp-ed346c1b1ab9d7c271c16f414173bc87.ctex"]
+source_file="res://assets/heroes/nudoruto_shadow.webp"
+dest_files=["res://.godot/imported/nudoruto_shadow.webp-5c8c1c4034c47b2ce7e61c26626f9eee.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

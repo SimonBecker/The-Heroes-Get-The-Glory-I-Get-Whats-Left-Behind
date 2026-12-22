@@ -2,23 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dkv36s7h1cbwe"
-path="res://.godot/imported/sasuro_bg.webp-3b3af704baffddc0e0ab0bf3cb435c09.ctex"
+uid="uid://cncq6pd4bghei"
+path="res://.godot/imported/schlabbert_shadow.webp-7cf464c8bc1ab0f8a01ee7a1ef0b2a2d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/sasuro_bg.webp"
-dest_files=["res://.godot/imported/sasuro_bg.webp-3b3af704baffddc0e0ab0bf3cb435c09.ctex"]
+source_file="res://assets/heroes/schlabbert_shadow.webp"
+dest_files=["res://.godot/imported/schlabbert_shadow.webp-7cf464c8bc1ab0f8a01ee7a1ef0b2a2d.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
