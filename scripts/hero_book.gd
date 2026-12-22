@@ -48,7 +48,7 @@ const PAGES := {
 		"note": "Fehlt laut Klassenbuch seit 214 Tagen. Den Schulranzen schleppt er trotzdem überallhin mit.",
 	},
 	"inuboro": {
-		"face": Vector2(0.475, 0.29),
+		"face": Vector2(0.54, 0.32),
 		"ratings": [4, 4, 1], "leaves": "Fellknäuel in jeder einzelnen Ecke",
 		"note": "Ich habe ›Sitz!‹ gesagt. Nur zum Spaß. Er saß.",
 	},
