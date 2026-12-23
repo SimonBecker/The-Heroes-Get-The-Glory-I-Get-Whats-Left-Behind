@@ -65,6 +65,19 @@ https://simonbecker.github.io/The-Heroes-Get-The-Glory-I-Get-Whats-Left-Behind/
 
 (Dafür muss in den Repo-Einstellungen unter *Settings → Pages → Source* „GitHub Actions“ ausgewählt sein.)
 
+Das geht nur, solange das Repo öffentlich ist (oder mit einem bezahlten GitHub-Tarif). Bei einem privaten Repo wird nur noch geprüft, ob der Export klappt, und nichts mehr veröffentlicht.
+
+## Als Mac-App spielen
+
+Das Exportprofil „macOS“ baut eine App für alle Macs (Apple-Chip und Intel): *Projekt → Exportieren… → macOS → Projekt exportieren*, oder im Terminal
+
+`godot --headless --path . --export-release macOS build/mac/DungeonPutzen.zip`
+
+Die ZIP-Datei doppelklicken und die App in den Ordner *Programme* ziehen. Die App ist nicht bei Apple angemeldet, deshalb blockiert macOS den ersten Start:
+*Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“* anklicken. Danach reicht ein Doppelklick.
+
+Der Spielstand liegt auf dem jeweiligen Mac. Ein Spielstand aus dem Browser wird nicht übernommen.
+
 ## In Godot öffnen (Mac)
 
 1. Godot 4.4 oder neuer starten (getestet mit 4.8).

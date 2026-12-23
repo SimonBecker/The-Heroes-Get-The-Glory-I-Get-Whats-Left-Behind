@@ -49,7 +49,8 @@ jobs:
           path: build/web
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # Pages needs a public repository on GitHub's free plan
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
     needs: export
     runs-on: ubuntu-latest
     environment:
