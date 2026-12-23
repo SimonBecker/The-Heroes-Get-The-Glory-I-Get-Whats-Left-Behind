@@ -14,6 +14,7 @@ const GlowShader := preload("res://scripts/glow_sprite.gdshader")
 const VignetteShader := preload("res://scripts/vignette.gdshader")
 const LuminaModel := preload("res://scripts/lumina_model.gd")
 const HeroBook := preload("res://scripts/hero_book.gd")
+const HeroModel := preload("res://scripts/hero_model.gd")
 const SAVE_PATH := "user://dungeon_1.json"
 const OLD_PROTOTYPE := "res://main_3d.tscn"
 
@@ -3710,153 +3711,24 @@ func _hero_route() -> Array:
 	return points
 
 
-## A hero, built from simple shapes like everything else. Faces +z.
-func _build_hero_model(id: String) -> Dictionary:
-	var node := Node3D.new()
-	add_child(node)
-	var body := Node3D.new()
-	node.add_child(body)
-	var m := {"node": node, "body": body, "legs": [], "arms": [], "armor": [], "extra": null, "slime": false}
-	var skin := Color(1.0, 0.86, 0.75)
-	if id == "schlabbert":
-		m["slime"] = true
-		_part(body, m_sphere, Color(0.35, 0.6, 1.0, 0.88), Vector3(0, 0.38, 0), Vector3(0.85, 0.72, 0.85), Vector3.ZERO, "slime", false)
-		_part(body, m_sphere, Color(0.9, 0.95, 1.0, 0.7), Vector3(-0.18, 0.6, 0.18), Vector3(0.18, 0.1, 0.12), Vector3.ZERO, "glow", false)
-		for sx in [-0.14, 0.14]:
-			_part(body, m_sphere, Color(0.08, 0.06, 0.12), Vector3(sx, 0.48, 0.36), Vector3(0.1, 0.14, 0.06), Vector3.ZERO, "", false)
-			_part(body, m_sphere, Color(1, 1, 1), Vector3(sx + 0.02, 0.52, 0.39), Vector3(0.04, 0.04, 0.02), Vector3.ZERO, "glow", false)
-		_part(body, m_box, Color(0.9, 0.35, 0.45), Vector3(0, 0.36, 0.41), Vector3(0.12, 0.03, 0.02))
-		# a tiny sword
-		_part(body, m_box, Color(0.85, 0.85, 0.9), Vector3(0.45, 0.45, 0.1), Vector3(0.04, 0.4, 0.07), Vector3(0, 0, -0.5), "metal")
-		_part(body, m_box, Color(0.85, 0.65, 0.3), Vector3(0.38, 0.3, 0.1), Vector3(0.16, 0.04, 0.06), Vector3(0, 0, -0.5))
-		return m
-	var hair := Color(0.85, 0.15, 0.12)
-	var top := Color(0.8, 0.8, 0.86)
-	var bottom := Color(0.2, 0.28, 0.65)
-	var blade := Color(0.85, 0.87, 0.92)
-	var blade_flag := "metal"
-	if id == "haruto":
-		hair = Color(0.08, 0.07, 0.1)
-		top = Color(0.12, 0.11, 0.15)
-		bottom = Color(0.18, 0.17, 0.22)
-		blade = Color(0.45, 0.85, 1.0)
-		blade_flag = "glow"
-	elif id == "nudoruto":
-		hair = Color(1.0, 0.85, 0.25)
-		top = Color(1.0, 0.5, 0.12)
-		bottom = Color(1.0, 0.5, 0.12)
-	elif id == "sasuro":
-		hair = Color(0.1, 0.1, 0.18)
-		top = Color(0.3, 0.22, 0.42)
-		bottom = Color(0.15, 0.13, 0.22)
-		blade = Color(0.7, 0.6, 1.0)
-		blade_flag = "glow"
-	elif id == "erdbeero":
-		hair = Color(1.0, 0.55, 0.15)
-		top = Color(0.1, 0.09, 0.1)
-		bottom = Color(0.1, 0.09, 0.1)
-		blade = Color(0.15, 0.14, 0.16)
-	elif id == "inuboro":
-		hair = Color(0.95, 0.95, 0.97)
-		top = Color(0.8, 0.15, 0.15)
-		bottom = Color(0.8, 0.15, 0.15)
-		blade = Color(0.95, 0.93, 0.88)
-	var long_hair := id == "ruestella" or id == "inuboro"
-	# legs (pivot at the hip)
-	for sx in [-0.11, 0.11]:
-		var leg := Node3D.new()
-		leg.position = Vector3(sx, 0.85, 0)
-		body.add_child(leg)
-		var lp := _part(leg, m_box, top if id == "ruestella" else bottom, Vector3(0, -0.42, 0), Vector3(0.15, 0.84, 0.17), Vector3.ZERO, "metal" if id == "ruestella" else "")
-		if id == "ruestella":
-			m["armor"].append(lp)
-		_part(leg, m_box, Color(0.25, 0.17, 0.12), Vector3(0, -0.8, 0.04), Vector3(0.16, 0.1, 0.24))
-		m["legs"].append(leg)
-	# torso
-	if id == "ruestella":
-		_part(body, m_cyl, bottom, Vector3(0, 0.88, 0), Vector3(0.5, 0.26, 0.4))
-		m["armor"].append(_part(body, m_box, top, Vector3(0, 1.17, 0), Vector3(0.42, 0.5, 0.28), Vector3.ZERO, "metal"))
-		for sx in [-0.26, 0.26]:
-			m["armor"].append(_part(body, m_sphere, top, Vector3(sx, 1.38, 0), Vector3(0.22, 0.16, 0.24), Vector3.ZERO, "metal"))
-	else:
-		_part(body, m_box, top, Vector3(0, 1.15, 0), Vector3(0.42, 0.56, 0.26))
-		_part(body, m_box, top, Vector3(0, 0.78, -0.08), Vector3(0.44, 0.5, 0.08), Vector3(0.12, 0, 0))  # coat tail
-		_part(body, m_box, Color(0.7, 0.7, 0.75), Vector3(0, 1.3, 0.135), Vector3(0.12, 0.2, 0.01))
-	# arms (pivot at the shoulder); the right one holds the sword
-	for sx in [-0.28, 0.28]:
-		var arm_n := Node3D.new()
-		arm_n.position = Vector3(sx, 1.36, 0)
-		body.add_child(arm_n)
-		var ap := _part(arm_n, m_box, top, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.14), Vector3.ZERO, "metal" if id == "ruestella" else "")
-		if id == "ruestella":
-			m["armor"].append(ap)
-		_part(arm_n, m_sphere, skin, Vector3(0, -0.6, 0), Vector3(0.1, 0.1, 0.1))
-		if sx > 0:
-			_part(arm_n, m_box, Color(0.5, 0.35, 0.2), Vector3(0, -0.62, 0.08), Vector3(0.05, 0.05, 0.2))
-			_part(arm_n, m_box, Color(0.95, 0.8, 0.35), Vector3(0, -0.62, 0.17), Vector3(0.2, 0.04, 0.04), Vector3.ZERO, "metal")
-			if id == "erdbeero":  # a cleaver that is far too big
-				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.85), Vector3(0.04, 0.26, 1.35), Vector3.ZERO, "metal")
-				_part(arm_n, m_box, Color(0.85, 0.85, 0.9), Vector3(0, -0.5, 0.85), Vector3(0.042, 0.03, 1.35), Vector3.ZERO, "metal")
-			elif id == "inuboro":  # a big tooth of a sword
-				_part(arm_n, m_cone, blade, Vector3(0, -0.62, 0.7), Vector3(0.22, 1.0, 0.06), Vector3(PI / 2, 0, 0))
-			elif id == "nudoruto":  # just a little throwing knife
-				_part(arm_n, m_cone, Color(0.4, 0.4, 0.45), Vector3(0, -0.62, 0.3), Vector3(0.06, 0.25, 0.03), Vector3(PI / 2, 0, 0), "metal")
-			else:
-				_part(arm_n, m_box, blade, Vector3(0, -0.62, 0.62), Vector3(0.025, 0.07, 0.85), Vector3.ZERO, blade_flag)
-		m["arms"].append(arm_n)
-	# head and hair
-	_part(body, m_sphere, skin, Vector3(0, 1.66, 0.01), Vector3(0.28, 0.3, 0.27))
-	for sx in [-0.06, 0.06]:
-		_part(body, m_sphere, Color(0.12, 0.08, 0.1), Vector3(sx, 1.67, 0.13), Vector3(0.04, 0.055, 0.02), Vector3.ZERO, "", false)
-	if long_hair:
-		_part(body, m_sphere, hair, Vector3(0, 1.74, -0.05), Vector3(0.31, 0.27, 0.3))
-		_part(body, m_box, hair, Vector3(0, 1.79, 0.09), Vector3(0.24, 0.07, 0.1), Vector3(0.3, 0, 0))
-		_part(body, m_sphere, hair, Vector3(0, 1.3, -0.13), Vector3(0.34, 0.85, 0.14))
-		for sx in [-0.13, 0.13]:
-			_part(body, m_sphere, hair, Vector3(sx, 1.58, 0.07), Vector3(0.08, 0.3, 0.08))
-	else:
-		_part(body, m_sphere, hair, Vector3(0, 1.74, -0.02), Vector3(0.31, 0.24, 0.31))
-		for i in 6:
-			var a := i * TAU / 6.0
-			_part(body, m_cone, hair, Vector3(cos(a) * 0.1, 1.82, sin(a) * 0.1 - 0.02), Vector3(0.1, 0.2, 0.1), Vector3(sin(a) * 0.8, 0, -cos(a) * 0.8))
-	if id == "inuboro":  # dog ears on top
-		for sx in [-0.09, 0.09]:
-			_part(body, m_cone, hair, Vector3(sx, 1.9, -0.02), Vector3(0.09, 0.14, 0.06))
-			_part(body, m_cone, Color(1.0, 0.75, 0.75), Vector3(sx, 1.89, 0.005), Vector3(0.05, 0.09, 0.02))
-	elif id == "nudoruto":  # long red scarf
-		_part(body, m_torus, Color(0.85, 0.15, 0.2), Vector3(0, 1.48, 0), Vector3(0.18, 0.4, 0.16))
-		_part(body, m_box, Color(0.85, 0.15, 0.2), Vector3(0.05, 1.2, -0.18), Vector3(0.1, 0.5, 0.03), Vector3(0.3, 0, 0.1))
-	elif id == "sasuro":  # tied cloth belt
-		_part(body, m_torus, Color(0.55, 0.45, 0.8), Vector3(0, 0.92, 0), Vector3(0.24, 0.4, 0.15))
-	if id == "haruto":
-		# Haruto's status window: pops up when he shouts "Status!"
-		var win := Node3D.new()
-		win.position = Vector3(0.75, 1.75, 0.2)
-		win.visible = false
-		node.add_child(win)
-		_part(win, m_box, Color(0.3, 0.6, 1.0, 0.55), Vector3.ZERO, Vector3(0.9, 0.6, 0.02), Vector3.ZERO, "glow", false)
-		var wl := Label3D.new()
-		wl.text = "STATUS\nLevel: 999\nHP: ∞   MP: ∞\nSkill: Übertreiben"
-		wl.font_size = 32
-		wl.pixel_size = 0.0035
-		wl.position = Vector3(0, 0, 0.02)
-		wl.modulate = Color(0.9, 0.97, 1.0)
-		win.add_child(wl)
-		m["extra"] = win
-	return m
+## A hero as a chibi figure like in the portraits (scripts/hero_model.gd). Faces +z.
+func _build_hero_model(id: String) -> HeroModel:
+	var model := HeroModel.new()
+	model.setup(id)
+	add_child(model)
+	return model
 
 
 func _start_hero_run() -> void:
 	if not hero.is_empty():
 		return
 	var h := _hero_for_run(run)
-	var m := _build_hero_model(h["id"])
-	var node: Node3D = m["node"]
+	var node := _build_hero_model(h["id"])
 	node.position = SUMMON_POS
 	node.rotation.y = PI
 	var say := Label3D.new()
 	say.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	say.position = Vector3(0, 2.25 if not m["slime"] else 1.2, 0)
+	say.position = Vector3(0, {"schlabbert": 1.3, "sasuro": 2.4}.get(h["id"], 2.15), 0)
 	say.font_size = 40
 	say.outline_size = 12
 	say.pixel_size = 0.0045
@@ -3865,7 +3737,7 @@ func _start_hero_run() -> void:
 	say.width = 520
 	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	node.add_child(say)
-	hero = m
+	hero = {"node": node}
 	hero["data"] = h
 	hero["path"] = _hero_route()
 	hero["i"] = 0
@@ -3892,8 +3764,8 @@ func _start_hero_run() -> void:
 	create_tween().tween_property(summon_light, "light_energy", 0.0, 2.5)
 	for i in 40:
 		_spark(SUMMON_POS + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(0, 2.5), rng.randf_range(-1.0, 1.0)), Color(0.8, 0.6, 1.0))
-	m["body"].position.y = 2.5
-	create_tween().tween_property(m["body"], "position:y", 0.0, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	node.body.position.y = 2.5
+	create_tween().tween_property(node.body, "position:y", 0.0, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	_float_text(SUMMON_POS + Vector3(0, 2.6, 0), "Ein Held erscheint!", Color(0.85, 0.7, 1.0), 1.5)
 	_say(h["enter"] + " Keine Angst, uns Dungeon-Personal sehen Helden nicht. Lauf ruhig hinterher und schau zu (roter Punkt auf der Karte).", 9.0)
 
@@ -3946,8 +3818,7 @@ func _reveal_room(letter: String) -> void:
 func _update_hero(delta: float) -> void:
 	if hero.is_empty():
 		return
-	var node: Node3D = hero["node"]
-	var body: Node3D = hero["body"]
+	var node: HeroModel = hero["node"]
 	var h: Dictionary = hero["data"]
 	var moving := false
 	hero["say_time"] -= delta
@@ -4013,21 +3884,7 @@ func _update_hero(delta: float) -> void:
 				return
 	# running animation
 	hero["phase"] += delta * (h["speed"] * 2.6 if moving else 2.0)
-	var ph: float = hero["phase"]
-	if hero["slime"]:
-		var hop := absf(sin(ph * 0.7))
-		body.position.y = hop * (0.35 if moving else 0.04)
-		body.scale = Vector3(1.0 + (1.0 - hop) * 0.15, 1.0 - (1.0 - hop) * 0.15, 1.0 + (1.0 - hop) * 0.15)
-	else:
-		var swing := sin(ph) * (0.7 if moving else 0.0)
-		for i in hero["legs"].size():
-			hero["legs"][i].rotation.x = swing * (1.0 if i == 0 else -1.0)
-		if hero["arms"].size() == 2:
-			hero["arms"][0].rotation.x = -swing * 0.8
-			if not hero.has("swinging"):
-				hero["arms"][1].rotation.x = lerpf(hero["arms"][1].rotation.x, -0.5 if moving else -0.2, minf(1.0, delta * 8.0))
-		if moving and body.position.y < 0.3:
-			body.position.y = absf(sin(ph)) * 0.06
+	node.animate(delta, moving, hero["phase"])
 	# where is the hero? new room: reveal the dirt of the old one, fight the monsters of the new one
 	var c := _to_cell(node.position)
 	var r: String = cell_room.get(c, hero["room"])
@@ -4050,32 +3907,30 @@ func _update_hero(delta: float) -> void:
 		hero["notice_cd"] = 12.0
 		hero["quip_cd"] = maxf(hero["quip_cd"], 4.0)
 		_hero_say(h["notice"][rng.randi() % h["notice"].size()], 3.2)
-		_float_text(node.position + Vector3(0, 2.6 if not hero["slime"] else 1.6, 0), "?", Color(1.0, 0.9, 0.4), 2.0)
+		_float_text(node.position + Vector3(0, 2.6 if not node.is_slime else 1.6, 0), "?", Color(1.0, 0.9, 0.4), 2.0)
 	elif hero["quip_cd"] <= 0.0 and hero["state"] == "run":
 		hero["quip_cd"] = rng.randf_range(6.0, 10.0)
 		var q: String = h["quips"][rng.randi() % h["quips"].size()]
 		_hero_say(q)
 		_hero_quip_effect(q)
-	if hero["extra"] != null and hero["say_time"] <= 0.0:
-		hero["extra"].visible = false
+	if node.status_window and hero["say_time"] <= 0.0:
+		node.status_window.visible = false
 
 
 func _hero_quip_effect(q: String) -> void:
-	var node: Node3D = hero["node"]
+	var node: HeroModel = hero["node"]
 	if q.begins_with("Rüstungswechsel") or q.begins_with("Noch ein Rüstungswechsel"):
-		var sets := [Color(0.8, 0.8, 0.86), Color(1.0, 0.8, 0.35), Color(0.22, 0.2, 0.25), Color(0.95, 0.55, 0.75)]
+		var sets := [Color.WHITE, Color(1.0, 0.8, 0.35), Color(0.36, 0.33, 0.42), Color(1.0, 0.6, 0.8)]
 		hero["armor_set"] = (hero["armor_set"] + 1) % sets.size()
-		for p: MeshInstance3D in hero["armor"]:
-			p.material_override = _mat(sets[hero["armor_set"]], "metal")
+		node.set_armor(sets[hero["armor_set"]])
 		for i in 30:
 			_spark(node.position + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.2, 2.0), rng.randf_range(-0.5, 0.5)), Color(1.0, 0.7, 0.9) if i % 2 == 0 else Color(1.0, 0.9, 0.5))
-	elif q.begins_with("Status") and hero["extra"] != null:
-		hero["extra"].visible = true
+	elif q.begins_with("Status") and node.status_window:
+		node.status_window.visible = true
 	elif q == "Ich bin viele!":
 		# Nudoruto copies himself for a moment.
 		for side in [-1.0, 1.0]:
-			var c: Dictionary = _build_hero_model(hero["data"]["id"])
-			var cn: Node3D = c["node"]
+			var cn := _build_hero_model(hero["data"]["id"])
 			cn.position = node.position
 			cn.rotation.y = node.rotation.y
 			var off: Vector3 = Vector3(cos(node.rotation.y), 0, -sin(node.rotation.y)) * side * 0.9
@@ -4101,18 +3956,8 @@ func _hero_enter_room(r: String) -> void:
 
 
 func _hero_swing() -> void:
-	if hero["arms"].size() < 2:
-		var tw := create_tween()
-		tw.tween_property(hero["body"], "scale", Vector3(1.3, 0.7, 1.3), 0.1)
-		tw.tween_property(hero["body"], "scale", Vector3.ONE, 0.2)
-		return
-	var arm_n: Node3D = hero["arms"][1]
-	hero["swinging"] = true
-	var tw := create_tween()
-	tw.tween_property(arm_n, "rotation:x", -2.4, 0.1)
-	tw.tween_property(arm_n, "rotation:x", 0.6, 0.12)
-	tw.tween_property(arm_n, "rotation:x", -0.4, 0.2)
-	tw.tween_callback(func(): hero.erase("swinging"))
+	var node: HeroModel = hero["node"]
+	node.swing()
 
 
 ## The hero "defeats" a monster: it poofs away and moves back in once Ysabael cleans the room again.

@@ -79,6 +79,7 @@ Selbst als Web-Version exportieren: *Projekt → Exportieren… → Web* (beim e
 | --- | --- |
 | `scripts/dungeon_one.gd` | Dungeon 1: baut den Dungeon aus der Text-Karte, Putzen, Sortieren, Türen, Geheimnisse, Monster, Boss, Karte, Speichern |
 | `scripts/dungeon_data.gd` | Text-Karte des Dungeons, Räume, Dreck-Mengen, Heldenkram, Fundstücke, Upgrades, Texte der Göttin |
+| `scripts/hero_model.gd` | Die sieben Helden als Chibi-Figuren nach ihren Porträts (`ink_mesh.gd` baut die Formen, `hero_ink`/`hero_outline` malen Farbe und Tuschelinien) |
 | `scripts/main.gd` | Spielstand, Upgrades, Oberfläche, Speichern (für 2D und 3D) |
 | `scripts/main_3d.gd` | Anpassungen für die 3D-Version (eigener Spielstand, Besen-Größen in Metern) |
 | `scripts/dungeon_3d.gd` | 3D-Raum, Spielfigur, Kamera, Dreck, Monster, Held, Göttin, Effekte |
